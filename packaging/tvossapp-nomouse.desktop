@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TVosSapp (No Mouse Edition)
+GenericName=TV OS Launcher
+Comment=Pure C++ Fullscreen Smart TV OS Launcher (No Mouse / D-Pad Only)
+Exec=/usr/bin/tvossapp-nomouse
+Terminal=false
+Categories=AudioVideo;System;Utility;
+Keywords=tv;launcher;kiosk;youtube;apps;nomouse;
+StartupNotify=false

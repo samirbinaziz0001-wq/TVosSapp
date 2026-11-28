@@ -44,6 +44,8 @@ interface SourceFileItem {
 const REPO_URL = 'https://github.com/samirbinaziz0001-wq/TVosSapp';
 const LINUX_INSTALL_CMD =
   'curl -fsSL https://raw.githubusercontent.com/samirbinaziz0001-wq/TVosSapp/main/install.sh | sudo bash';
+const LINUX_NOMOUSE_CMD =
+  'curl -fsSL https://raw.githubusercontent.com/samirbinaziz0001-wq/TVosSapp/main/install.sh | sudo bash -s -- --no-mouse';
 const TERMINAL_ADD_CMD = 'tvos-add "VLC Media" "vlc"';
 
 const SCREENSHOTS: ScreenshotItem[] = [
@@ -198,7 +200,7 @@ export default function App() {
 
                 <div className="space-y-3">
                   <div className="text-xs font-medium text-zinc-300">
-                    One-Line Debian 13 Download &amp; Install Command
+                    Debian 13 Standard Edition — One-Line Install Command
                   </div>
                   <div className="flex items-center justify-between gap-3 bg-[#06080e] border border-white/10 rounded-lg px-4 py-3">
                     <code className="text-xs sm:text-sm font-mono text-emerald-300 overflow-x-auto whitespace-nowrap">
@@ -210,6 +212,32 @@ export default function App() {
                       className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/[0.07] hover:bg-white/[0.14] text-xs font-medium text-zinc-100 transition-colors"
                     >
                       {copiedKey === 'linux' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="text-xs font-medium text-amber-300 pt-1">
+                    Debian 13 No Mouse Edition — Mouse Off &amp; Hidden in Fullscreen
+                  </div>
+                  <div className="flex items-center justify-between gap-3 bg-[#06080e] border border-amber-400/20 rounded-lg px-4 py-3">
+                    <code className="text-xs sm:text-sm font-mono text-amber-200 overflow-x-auto whitespace-nowrap">
+                      {LINUX_NOMOUSE_CMD}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => copyText('nomouse', LINUX_NOMOUSE_CMD)}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/[0.07] hover:bg-white/[0.14] text-xs font-medium text-zinc-100 transition-colors"
+                    >
+                      {copiedKey === 'nomouse' ? (
                         <>
                           <Check className="w-3.5 h-3.5 text-emerald-400" />
                           <span>Copied</span>
@@ -248,9 +276,10 @@ export default function App() {
                     Automated Cross-Platform Builds
                   </h2>
                   <p className="text-sm text-zinc-400 leading-relaxed mb-5">
-                    GitHub Actions workflow builds <code className="font-mono text-zinc-200">tvossapp-linux-amd64.deb</code>{' '}
-                    on Debian Trixie and fully static, zero-DLL <code className="font-mono text-zinc-200">TVosSapp.exe</code> +{' '}
-                    <code className="font-mono text-zinc-200">TVosSapp-Setup.exe</code> via MSYS2 MinGW64 + NSIS.
+                    GitHub Actions builds <code className="font-mono text-zinc-200">tvossapp-linux-amd64.deb</code>,{' '}
+                    <code className="font-mono text-zinc-200">tvossapp-nomouse-linux-amd64.deb</code> (No Mouse Edition),
+                    and fully static zero-DLL <code className="font-mono text-zinc-200">TVosSapp.exe</code> +{' '}
+                    <code className="font-mono text-zinc-200">TVosSapp-Setup.exe</code>.
                   </p>
                 </div>
 
@@ -276,6 +305,18 @@ export default function App() {
                     <span className="inline-flex items-center gap-2">
                       <Download className="w-4 h-4" />
                       Download tvossapp-linux-amd64.deb (Debian 13)
+                    </span>
+                    <ExternalLink className="w-4 h-4 opacity-70" />
+                  </a>
+                  <a
+                    href={`${REPO_URL}/releases/latest/download/tvossapp-nomouse-linux-amd64.deb`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-amber-400/25 text-amber-100 text-sm font-medium transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Download className="w-4 h-4 text-amber-300" />
+                      Download tvossapp-nomouse-linux-amd64.deb (No Mouse Edition)
                     </span>
                     <ExternalLink className="w-4 h-4 opacity-70" />
                   </a>

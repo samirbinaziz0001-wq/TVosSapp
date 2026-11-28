@@ -662,7 +662,11 @@ void TVOSApp::buildSettingsRows() {
         settingsRows_.push_back(mkInfo("Device name", metrics_.hostname.empty() ? "Living Room TV" : metrics_.hostname));
         settingsRows_.push_back(mkInfo("Model", "TVOS-55X9"));
         settingsRows_.push_back(mkInfo("Host OS", metrics_.osName + " (" + metrics_.arch + ")"));
+#ifdef TVOS_NO_MOUSE
+        settingsRows_.push_back(mkInfo("Software", "TV OS 4.2.1 (No Mouse)"));
+#else
         settingsRows_.push_back(mkInfo("Software", "TV OS 4.2.1"));
+#endif
         settingsRows_.push_back(mkInfo("Build", "2026.11.28-r3"));
         settingsRows_.push_back(mkInfo("Serial", "TV55X9-0048213"));
         settingsRows_.push_back(mkInfo("MAC address", "A4:5E:60:C1:9B:2D"));

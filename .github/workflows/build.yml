@@ -33,7 +33,7 @@ jobs:
           cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
           cmake --build build-linux -j"$(nproc)"
 
-      - name: Package .deb and .tar.gz for Debian 13
+      - name: Package Standard & No Mouse Editions (.deb and .tar.gz) for Debian 13
         run: |
           DESTDIR="$(pwd)/pkg-root" cmake --install build-linux
           mkdir -p pkg-root/DEBIAN
@@ -52,6 +52,31 @@ jobs:
           dpkg-deb --build pkg-root tvossapp-linux-amd64.deb
           tar -czf tvossapp-linux-amd64.tar.gz -C pkg-root/usr/bin tvossapp tvos-add
 
+          # Package No Mouse Edition (mouse disabled & cursor completely hidden in fullscreen)
+          mkdir -p pkg-nomouse/DEBIAN pkg-nomouse/usr/bin pkg-nomouse/usr/share/applications
+          cp build-linux/tvossapp-nomouse pkg-nomouse/usr/bin/tvossapp-nomouse
+          cp build-linux/tvos-add pkg-nomouse/usr/bin/tvos-add
+          chmod 755 pkg-nomouse/usr/bin/tvossapp-nomouse pkg-nomouse/usr/bin/tvos-add
+          ln -s tvossapp-nomouse pkg-nomouse/usr/bin/tvossapp
+          cp packaging/tvossapp-nomouse.desktop pkg-nomouse/usr/share/applications/tvossapp-nomouse.desktop
+          cat << 'EOF' > pkg-nomouse/DEBIAN/control
+          Package: tvossapp-nomouse
+          Version: 4.2.1
+          Section: misc
+          Priority: optional
+          Architecture: amd64
+          Provides: tvossapp
+          Conflicts: tvossapp
+          Replaces: tvossapp
+          Depends: libsdl2-2.0-0, libsdl2-ttf-2.0-0, fonts-dejavu-core
+          Maintainer: samirbinaziz0001-wq <https://github.com/samirbinaziz0001-wq/TVosSapp>
+          Description: Pure C++20 Fullscreen Smart TV OS Launcher (No Mouse Edition)
+           Full-screen D-Pad only TV launcher with mouse cursor completely disabled
+           and hidden on startup, integrating Debian apps, APT store, and YouTube TV.
+          EOF
+          dpkg-deb --build pkg-nomouse tvossapp-nomouse-linux-amd64.deb
+          tar -czf tvossapp-nomouse-linux-amd64.tar.gz -C pkg-nomouse/usr/bin tvossapp-nomouse tvos-add
+
       - name: Upload Debian 13 artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -59,6 +84,8 @@ jobs:
           path: |
             tvossapp-linux-amd64.deb
             tvossapp-linux-amd64.tar.gz
+            tvossapp-nomouse-linux-amd64.deb
+            tvossapp-nomouse-linux-amd64.tar.gz
 
   build-windows:
     name: Build Windows x64 (.exe + Setup)
@@ -112,21 +139,18 @@ jobs:
           echo "=== Direct DLL imports of tvos-add.exe ==="
           objdump -p build-win/tvos-add.exe | grep "DLL Name:" || true
 
-          # Belt-and-suspenders: if any MinGW DLL is referenced dynamically, bundle it and its transitive deps
+          # Fail CI if either exe still imports any MSYS2/MinGW/SDL2 runtime DLLs
           for exe in build-win/TVosSapp.exe build-win/tvos-add.exe; do
-            ldd "$exe" | awk '/\/mingw64\/bin\//{print $3}' | while read -r dllpath; do
-              if [ -f "$dllpath" ]; then
-                echo "Bundling fallback DLL: $dllpath"
-                cp -u "$dllpath" packaging/windows/dist/
-              fi
-            done
+            if objdump -p "$exe" | grep -qiE "SDL2|libwinpthread|libstdc\+\+|libgcc_s|libfreetype|libharfbuzz|libglib|libintl|libiconv|libpcre2|libpng|zlib1|libbz2|libbrotli|libgraphite2"; then
+              echo "ERROR: $exe still has non-Windows DLL imports!"
+              exit 1
+            fi
+            if ldd "$exe" | grep -qi "/mingw64/bin/"; then
+              echo "ERROR: $exe links against MSYS2 MinGW DLLs:"
+              ldd "$exe" | grep -i "/mingw64/bin/"
+              exit 1
+            fi
           done
-
-          # Fail CI if TVosSapp.exe still imports SDL2/MinGW runtime DLLs (standalone .exe must not need DLLs)
-          if objdump -p build-win/TVosSapp.exe | grep -qiE "SDL2|libwinpthread|libstdc\+\+|libgcc_s|libfreetype|libharfbuzz|libglib|libintl|libiconv|libpcre2|libpng|zlib1|libbz2|libbrotli|libgraphite2"; then
-            echo "ERROR: TVosSapp.exe still has non-Windows DLL imports!"
-            exit 1
-          fi
 
           makensis packaging/windows/installer.nsi
           mv packaging/windows/TVosSapp-Setup.exe .
@@ -162,6 +186,8 @@ jobs:
           files: |
             release-files/tvossapp-linux-amd64.deb
             release-files/tvossapp-linux-amd64.tar.gz
+            release-files/tvossapp-nomouse-linux-amd64.deb
+            release-files/tvossapp-nomouse-linux-amd64.tar.gz
             release-files/TVosSapp.exe
             release-files/TVosSapp-Setup.exe
             release-files/TVosSapp-windows-x64.zip

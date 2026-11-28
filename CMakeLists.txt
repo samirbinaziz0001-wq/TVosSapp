@@ -49,6 +49,7 @@ if(WIN32 AND MINGW)
         string(REPLACE "-I" "" WIN_SDL_INC_RAW "${WIN_SDL_INC_RAW}")
         string(REPLACE "-lSDL2main" "" WIN_SDL_LIBS_RAW "${WIN_SDL_LIBS_RAW}")
         string(REPLACE "-mwindows" "" WIN_SDL_LIBS_RAW "${WIN_SDL_LIBS_RAW}")
+        string(REPLACE "-Wl,-Bdynamic" "" WIN_SDL_LIBS_RAW "${WIN_SDL_LIBS_RAW}")
         separate_arguments(WIN_SDL_INC UNIX_COMMAND "${WIN_SDL_INC_RAW}")
         separate_arguments(WIN_SDL_LIBS UNIX_COMMAND "${WIN_SDL_LIBS_RAW}")
         target_include_directories(TVosSapp PRIVATE ${WIN_SDL_INC})
@@ -59,7 +60,6 @@ if(WIN32 AND MINGW)
             ${WIN_SDL_LIBS}
             -lwinpthread
             -Wl,--end-group
-            -Wl,-Bdynamic
             ole32 oleaut32 shell32 uuid shlwapi winmm iphlpapi ws2_32 imm32 version setupapi rpcrt4 gdi32 user32 advapi32 usp10 dwrite cfgmgr32 hid bcrypt
         )
     else()
@@ -67,11 +67,11 @@ if(WIN32 AND MINGW)
         find_package(SDL2_ttf REQUIRED)
         target_link_options(TVosSapp PRIVATE -static -static-libgcc -static-libstdc++)
         if(TARGET SDL2::SDL2-static AND TARGET SDL2_ttf::SDL2_ttf-static)
-            target_link_libraries(TVosSapp PRIVATE SDL2_ttf::SDL2_ttf-static SDL2::SDL2-static)
+            target_link_libraries(TVosSapp PRIVATE -Wl,-Bstatic SDL2_ttf::SDL2_ttf-static SDL2::SDL2-static -lwinpthread)
         else()
-            target_link_libraries(TVosSapp PRIVATE SDL2_ttf::SDL2_ttf SDL2::SDL2)
+            target_link_libraries(TVosSapp PRIVATE -Wl,-Bstatic SDL2_ttf::SDL2_ttf SDL2::SDL2 -lwinpthread)
         endif()
-        target_link_libraries(TVosSapp PRIVATE ole32 oleaut32 shell32 uuid shlwapi winmm iphlpapi ws2_32 imm32 version setupapi rpcrt4)
+        target_link_libraries(TVosSapp PRIVATE ole32 oleaut32 shell32 uuid shlwapi winmm iphlpapi ws2_32 imm32 version setupapi rpcrt4 gdi32 user32 advapi32 usp10 dwrite cfgmgr32 hid bcrypt)
     endif()
 else()
     find_package(SDL2 REQUIRED)
@@ -98,6 +98,31 @@ else()
 
     find_package(Threads REQUIRED)
     target_link_libraries(TVosSapp PRIVATE Threads::Threads dl)
+
+    # Debian/Linux No Mouse Edition (disables & hides mouse cursor completely when fullscreen opens)
+    add_executable(tvossapp-nomouse ${TVOSSAPP_SOURCES})
+    set_target_properties(tvossapp-nomouse PROPERTIES OUTPUT_NAME "tvossapp-nomouse")
+    target_include_directories(tvossapp-nomouse PRIVATE cpp/src cpp/third_party)
+    target_compile_definitions(tvossapp-nomouse PRIVATE
+        SDL_MAIN_HANDLED
+        TVOS_VERSION="${PROJECT_VERSION}"
+        TVOS_NO_MOUSE=1
+    )
+    if(TARGET SDL2::SDL2)
+        target_link_libraries(tvossapp-nomouse PRIVATE SDL2::SDL2)
+    else()
+        target_include_directories(tvossapp-nomouse PRIVATE ${SDL2_INCLUDE_DIRS})
+        target_link_libraries(tvossapp-nomouse PRIVATE ${SDL2_LIBRARIES})
+    endif()
+    if(TARGET SDL2_ttf::SDL2_ttf)
+        target_link_libraries(tvossapp-nomouse PRIVATE SDL2_ttf::SDL2_ttf)
+    elseif(TARGET SDL2::SDL2_ttf)
+        target_link_libraries(tvossapp-nomouse PRIVATE SDL2::SDL2_ttf)
+    else()
+        target_include_directories(tvossapp-nomouse PRIVATE ${SDL2_TTF_INCLUDE_DIRS})
+        target_link_libraries(tvossapp-nomouse PRIVATE ${SDL2_TTF_LIBRARIES})
+    endif()
+    target_link_libraries(tvossapp-nomouse PRIVATE Threads::Threads dl)
 endif()
 
 # Companion CLI tool for adding apps directly from any terminal
@@ -109,7 +134,8 @@ if(WIN32)
     )
     target_link_libraries(tvos-add PRIVATE ole32 shell32 uuid shlwapi winmm iphlpapi ws2_32)
     if(MINGW)
-        target_link_options(tvos-add PRIVATE -static -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
+        target_link_options(tvos-add PRIVATE -static -static-libgcc -static-libstdc++)
+        target_link_libraries(tvos-add PRIVATE -Wl,-Bstatic -lwinpthread)
     endif()
 else()
     add_executable(tvos-add

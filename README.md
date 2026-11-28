@@ -6,18 +6,24 @@ TVosSapp is a pure C++20 + SDL2 hardware-accelerated full-screen TV OS launcher 
 
 ---
 
-## Linux (Debian 13) One-Line Download & Install Command
+## Linux (Debian 13) One-Line Download & Install Commands
 
-Run this command on Debian 13 (`amd64`):
+Run on Debian 13 (`amd64`):
 
+**Standard Edition:**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/samirbinaziz0001-wq/TVosSapp/main/install.sh | sudo bash
+```
+
+**No Mouse Edition** *(mouse completely turned off and hidden when fullscreen opens — pure D-Pad / arrow keys)*:
+```bash
+curl -fsSL https://raw.githubusercontent.com/samirbinaziz0001-wq/TVosSapp/main/install.sh | sudo bash -s -- --no-mouse
 ```
 
 Then launch TVosSapp in full-screen mode:
 
 ```bash
-tvossapp
+tvossapp        # or tvossapp-nomouse for No Mouse Edition
 ```
 
 ---
