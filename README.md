@@ -1,11 +1,57 @@
-<div align="center">
+# TVosSapp — Pure C++20 Fullscreen Smart TV OS (Debian 13 & Windows)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+GitHub Repository: **https://github.com/samirbinaziz0001-wq/TVosSapp**
 
-  <h1>Built with AI Studio</h2>
+TVosSapp is a pure C++20 + SDL2 hardware-accelerated full-screen TV OS launcher (zero HTML / zero WebView) built for **Debian 13 (`debian-13.8.0-amd64-netinst`)** and **Windows x64 (`.exe`)**.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+---
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Linux (Debian 13) One-Line Download & Install Command
 
-</div>
+Run this command on Debian 13 (`amd64`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/samirbinaziz0001-wq/TVosSapp/main/install.sh | sudo bash
+```
+
+Then launch TVosSapp in full-screen mode:
+
+```bash
+tvossapp
+```
+
+---
+
+## Windows `.exe` Download & Installation
+
+Pre-built Windows binaries are compiled automatically by GitHub Actions:
+
+1. Download **`TVosSapp-Setup.exe`** (Windows installer) or **`TVosSapp-windows-x64.zip`** (portable folder with `TVosSapp.exe` + `tvos-add.exe`) from:
+   https://github.com/samirbinaziz0001-wq/TVosSapp/releases/latest
+2. Run `TVosSapp-Setup.exe` or extract the zip and open `TVosSapp.exe`.
+
+---
+
+## Key Features
+
+- **Pure C++20 Native Rendering**: SDL2 + SDL2_ttf + SDL2_image — zero HTML, zero browser wrappers.
+- **Full-Screen Only + Exit Guard**: Always starts in borderless fullscreen. Pressing `Esc` or `Alt+F4` does not exit — to close the app, navigate to **Settings → System → Close app**.
+- **Arrow Key / D-Pad Control**: Navigate everything using `Up`, `Down`, `Left`, `Right`, `Enter`, and `Esc`.
+- **All OS Apps in Home Bar**: Automatically discovers all Debian `.desktop` applications (APT, Flatpak, Snap) and Windows Start Menu `.lnk` applications and places them in the Home Apps Bar.
+- **Built-in Linux APT & Windows Winget Store**: Search and install OS packages inside TVosSapp; newly installed apps automatically join the Home Apps Bar.
+- **Terminal Integration (`addapp` & `tvos-add`)**:
+  - Inside TVosSapp Terminal: `addapp "VLC Media Player" "vlc"`
+  - From any Linux/Windows terminal: `tvos-add "VLC Media Player" "vlc"` (auto-syncs live to Home Bar!)
+- **Bezel-Free YouTube TV Mode**: Opens `https://www.youtube.com/tv` in fullscreen `--kiosk --app=` mode with Smart TV user agent and zero browser chrome.
+- **Wallpaper Settings**: Switch between animated aurora/OLED themes or local `.png`/`.jpg` backgrounds in **Settings → Wallpaper** or the built-in **Files** browser.
+
+---
+
+## Test Screenshots
+
+Real rendered 1920×1080 screenshots are included in [`test_screenshots/`](./test_screenshots):
+- `01_home_apps_bar.png` — Home Apps Bar with YouTube TV, APT Store, Terminal, and OS/Terminal-added apps
+- `02_settings_wallpaper.png` — Settings → Wallpaper selector
+- `03_settings_system_close.png` — Settings → System with the `Close app` exit control & confirmation dialog
+- `04_linux_apt_store.png` — Debian 13 APT / Windows Winget App Store
+- `05_terminal_add_app.png` — Interactive Terminal adding an app to the Home Bar

@@ -1,0 +1,6 @@
+{
+  "name": "TVosSapp",
+  "description": "Pure C++20 Fullscreen Smart TV OS Launcher for Debian 13 and Windows x64 — Build Portal & Test Screenshots.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

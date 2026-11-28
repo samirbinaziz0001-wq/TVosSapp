@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TVosSapp
+GenericName=TV OS Launcher
+Comment=Pure C++ Fullscreen Smart TV OS Launcher for Debian 13 & Linux
+Exec=/usr/bin/tvossapp
+Terminal=false
+Categories=AudioVideo;System;Utility;
+Keywords=tv;launcher;kiosk;youtube;apps;
+StartupNotify=false

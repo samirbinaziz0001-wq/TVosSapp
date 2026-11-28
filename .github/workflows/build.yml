@@ -1,0 +1,141 @@
+name: Build TVosSapp (Debian 13 & Windows)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-debian13:
+    name: Build Debian 13 (amd64)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install C++20 & SDL2 build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            cmake g++ make pkg-config dpkg-dev \
+            libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev
+
+      - name: Configure and compile pure C++20 binaries
+        run: |
+          cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build-linux -j"$(nproc)"
+
+      - name: Package .deb and .tar.gz for Debian 13
+        run: |
+          DESTDIR="$(pwd)/pkg-root" cmake --install build-linux
+          mkdir -p pkg-root/DEBIAN
+          cat << 'EOF' > pkg-root/DEBIAN/control
+          Package: tvossapp
+          Version: 4.2.1
+          Section: misc
+          Priority: optional
+          Architecture: amd64
+          Depends: libsdl2-2.0-0, libsdl2-ttf-2.0-0, libsdl2-image-2.0-0, fonts-dejavu-core
+          Maintainer: samirbinaziz0001-wq <https://github.com/samirbinaziz0001-wq/TVosSapp>
+          Description: Pure C++20 Fullscreen Smart TV OS Launcher for Debian 13
+           Full-screen D-Pad controlled TV launcher integrating Debian apps,
+           APT store, bezel-free YouTube TV mode, wallpaper picker, and Terminal.
+          EOF
+          dpkg-deb --build pkg-root tvossapp-linux-amd64.deb
+          tar -czf tvossapp-linux-amd64.tar.gz -C pkg-root/usr/bin tvossapp tvos-add
+
+      - name: Upload Debian 13 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvossapp-debian13-amd64
+          path: |
+            tvossapp-linux-amd64.deb
+            tvossapp-linux-amd64.tar.gz
+
+  build-windows:
+    name: Build Windows x64 (.exe + Setup)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 MinGW64 + SDL2 + NSIS
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-SDL2
+            mingw-w64-x86_64-SDL2_ttf
+            mingw-w64-x86_64-SDL2_image
+            mingw-w64-x86_64-nsis
+            zip
+
+      - name: Configure and compile Windows .exe
+        run: |
+          cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-win
+
+      - name: Bundle runtime DLLs and build TVosSapp-Setup.exe
+        run: |
+          mkdir -p packaging/windows/dist
+          cp build-win/TVosSapp.exe packaging/windows/dist/
+          cp build-win/tvos-add.exe packaging/windows/dist/
+          # Copy required MinGW SDL2 runtime DLLs alongside TVosSapp.exe
+          for dll in SDL2.dll SDL2_ttf.dll SDL2_image.dll libfreetype-6.dll libharfbuzz-0.dll libpng16-16.dll libjpeg-8.dll libwebp-7.dll zlib1.dll libbz2-1.dll libbrotlidec.dll libbrotlicommon.dll libgraphite2.dll libglib-2.0-0.dll libintl-8.dll libiconv-2.dll libpcre2-8-0.dll; do
+            if [ -f "/mingw64/bin/${dll}" ]; then
+              cp "/mingw64/bin/${dll}" packaging/windows/dist/
+            fi
+          done
+          makensis packaging/windows/installer.nsi
+          mv packaging/windows/TVosSapp-Setup.exe .
+          cp build-win/TVosSapp.exe .
+          cd packaging/windows/dist && zip -r ../../../TVosSapp-windows-x64.zip .
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvossapp-windows-x64
+          path: |
+            TVosSapp.exe
+            TVosSapp-Setup.exe
+            TVosSapp-windows-x64.zip
+
+  publish-release:
+    needs: [build-debian13, build-windows]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
+          name: TVosSapp Release (${{ github.ref_name }})
+          prerelease: false
+          files: |
+            release-files/tvossapp-linux-amd64.deb
+            release-files/tvossapp-linux-amd64.tar.gz
+            release-files/TVosSapp.exe
+            release-files/TVosSapp-Setup.exe
+            release-files/TVosSapp-windows-x64.zip

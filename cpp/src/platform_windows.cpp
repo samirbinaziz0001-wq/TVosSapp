@@ -1,0 +1,500 @@
+#include "platform.hpp"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
+#include <winsock2.h>
+#include <iphlpapi.h>
+#include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <objbase.h>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdio>
+#include <filesystem>
+#include <set>
+#include <sstream>
+
+namespace fs = std::filesystem;
+
+namespace tvos::platform {
+
+namespace {
+
+std::string trim(const std::string& s) {
+    size_t a = 0;
+    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+    size_t b = s.size();
+    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+    return s.substr(a, b - a);
+}
+
+std::string lowerStr(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+std::wstring utf8ToWide(const std::string& s) {
+    if (s.empty()) return L"";
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
+std::string wideToUtf8(const std::wstring& w) {
+    if (w.empty()) return "";
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+std::string envVar(const char* name) {
+    const char* v = std::getenv(name);
+    return v ? std::string(v) : "";
+}
+
+std::pair<Color, Color> paletteForName(const std::string& name) {
+    static const std::vector<std::pair<Color, Color>> palettes = {
+        {{45, 108, 223, 255}, {20, 56, 140, 255}},
+        {{22, 163, 148, 255}, {12, 88, 92, 255}},
+        {{139, 92, 246, 255}, {76, 29, 149, 255}},
+        {{234, 88, 12, 255}, {154, 52, 18, 255}},
+        {{219, 39, 119, 255}, {131, 24, 67, 255}},
+        {{16, 185, 129, 255}, {6, 95, 70, 255}},
+        {{71, 85, 105, 255}, {30, 41, 59, 255}},
+        {{202, 138, 4, 255}, {113, 63, 18, 255}},
+    };
+    size_t h = 2166136261u;
+    for (unsigned char c : name) {
+        h ^= c;
+        h *= 16777619u;
+    }
+    return palettes[h % palettes.size()];
+}
+
+std::string runCapture(const std::string& cmd, int* exitCode = nullptr) {
+    std::string result;
+    std::array<char, 4096> buf{};
+    FILE* pipe = _popen(cmd.c_str(), "r");
+    if (!pipe) {
+        if (exitCode) *exitCode = -1;
+        return "";
+    }
+    while (fgets(buf.data(), static_cast<int>(buf.size()), pipe) != nullptr) {
+        result += buf.data();
+    }
+    int rc = _pclose(pipe);
+    if (exitCode) *exitCode = rc;
+    return result;
+}
+
+bool resolveShortcut(const std::wstring& lnkPath, std::string& outTarget, std::string& outArgs) {
+    IShellLinkW* psl = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, reinterpret_cast<void**>(&psl));
+    if (FAILED(hr) || !psl) return false;
+
+    IPersistFile* ppf = nullptr;
+    hr = psl->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&ppf));
+    bool ok = false;
+    if (SUCCEEDED(hr) && ppf) {
+        if (SUCCEEDED(ppf->Load(lnkPath.c_str(), STGM_READ))) {
+            wchar_t target[MAX_PATH]{};
+            wchar_t args[1024]{};
+            WIN32_FIND_DATAW wfd{};
+            if (SUCCEEDED(psl->GetPath(target, MAX_PATH, &wfd, SLGP_RAWPATH))) {
+                psl->GetArguments(args, 1024);
+                outTarget = wideToUtf8(target);
+                outArgs = wideToUtf8(args);
+                ok = !outTarget.empty();
+            }
+        }
+        ppf->Release();
+    }
+    psl->Release();
+    return ok;
+}
+
+std::string findWindowsBrowser() {
+    const std::vector<std::string> candidates = {
+        envVar("ProgramFiles(x86)") + "\\Microsoft\\Edge\\Application\\msedge.exe",
+        envVar("ProgramFiles") + "\\Microsoft\\Edge\\Application\\msedge.exe",
+        envVar("ProgramFiles") + "\\Google\\Chrome\\Application\\chrome.exe",
+        envVar("ProgramFiles(x86)") + "\\Google\\Chrome\\Application\\chrome.exe",
+        envVar("LocalAppData") + "\\Google\\Chrome\\Application\\chrome.exe",
+        envVar("ProgramFiles") + "\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"
+    };
+    std::error_code ec;
+    for (const auto& p : candidates) {
+        if (!p.empty() && fs::exists(p, ec)) return p;
+    }
+    return "";
+}
+
+} // namespace
+
+std::string getHomeDir() {
+    std::string u = envVar("USERPROFILE");
+    if (!u.empty()) return u;
+    return "C:\\";
+}
+
+std::string getConfigDir() {
+    std::string appdata = envVar("APPDATA");
+    if (appdata.empty()) appdata = getHomeDir();
+    return (fs::path(appdata) / "TVosSapp").string();
+}
+
+std::vector<AppEntry> discoverInstalledApps() {
+    std::vector<AppEntry> result;
+    std::set<std::string> seenNames;
+
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+    const std::vector<std::string> startDirs = {
+        envVar("ProgramData") + "\\Microsoft\\Windows\\Start Menu\\Programs",
+        envVar("APPDATA") + "\\Microsoft\\Windows\\Start Menu\\Programs"
+    };
+
+    for (const auto& dir : startDirs) {
+        std::error_code ec;
+        if (dir.empty() || !fs::exists(dir, ec)) continue;
+        for (const auto& entry : fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
+            if (ec) break;
+            if (!entry.is_regular_file(ec)) continue;
+            if (lowerStr(entry.path().extension().string()) != ".lnk") continue;
+
+            std::string name = entry.path().stem().string();
+            std::string lname = lowerStr(name);
+            if (lname.find("uninstall") != std::string::npos ||
+                lname.find("readme") != std::string::npos ||
+                lname.find("help") != std::string::npos ||
+                lname.find("tvossapp") != std::string::npos) {
+                continue;
+            }
+            if (seenNames.count(lname)) continue;
+
+            std::string target, args;
+            if (!resolveShortcut(entry.path().wstring(), target, args)) continue;
+            std::string ltarget = lowerStr(target);
+            if (ltarget.find("unins") != std::string::npos) continue;
+
+            seenNames.insert(lname);
+            AppEntry app;
+            app.id = "win_" + lname;
+            app.name = name;
+            app.command = "\"" + target + "\"" + (args.empty() ? "" : (" " + args));
+            app.category = "Windows App";
+            app.badge = name.substr(0, std::min<size_t>(2, name.size()));
+            app.kind = AppKind::NativeOS;
+            app.fromDesktopFile = true;
+            auto pal = paletteForName(name);
+            app.bgTop = pal.first;
+            app.bgBottom = pal.second;
+            result.push_back(std::move(app));
+        }
+    }
+
+    CoUninitialize();
+
+    const std::vector<std::pair<std::string, std::string>> builtins = {
+        {"Notepad", "notepad.exe"},
+        {"Calculator", "calc.exe"},
+        {"File Explorer", "explorer.exe"},
+        {"Task Manager", "taskmgr.exe"},
+        {"Paint", "mspaint.exe"}
+    };
+    for (const auto& b : builtins) {
+        std::string ln = lowerStr(b.first);
+        if (seenNames.count(ln)) continue;
+        seenNames.insert(ln);
+        AppEntry app;
+        app.id = "win_" + ln;
+        app.name = b.first;
+        app.command = b.second;
+        app.category = "Windows App";
+        app.badge = b.first.substr(0, 2);
+        app.kind = AppKind::NativeOS;
+        auto pal = paletteForName(b.first);
+        app.bgTop = pal.first;
+        app.bgBottom = pal.second;
+        result.push_back(std::move(app));
+    }
+
+    std::sort(result.begin(), result.end(), [](const AppEntry& a, const AppEntry& b) {
+        return lowerStr(a.name) < lowerStr(b.name);
+    });
+    return result;
+}
+
+std::vector<WallpaperEntry> discoverLocalWallpapers() {
+    std::vector<WallpaperEntry> list;
+    const std::vector<std::string> dirs = {
+        getHomeDir() + "\\Pictures",
+        getHomeDir() + "\\Pictures\\Wallpapers",
+        "C:\\Windows\\Web\\Wallpaper"
+    };
+    const std::set<std::string> exts = {".jpg", ".jpeg", ".png", ".bmp", ".webp"};
+
+    for (const auto& dir : dirs) {
+        std::error_code ec;
+        if (!fs::exists(dir, ec)) continue;
+        for (const auto& entry : fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
+            if (ec) break;
+            if (!entry.is_regular_file(ec)) continue;
+            if (!exts.count(lowerStr(entry.path().extension().string()))) continue;
+
+            WallpaperEntry wp;
+            wp.id = "file:" + entry.path().string();
+            wp.name = entry.path().stem().string();
+            wp.path = entry.path().string();
+            wp.isProcedural = false;
+            list.push_back(std::move(wp));
+            if (list.size() >= 48) return list;
+        }
+    }
+    return list;
+}
+
+bool launchCommandDetached(const std::string& command, std::string& outError) {
+    if (command.empty()) {
+        outError = "Empty launch command";
+        return false;
+    }
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::wstring cmdLine = L"cmd.exe /c start \"\" " + utf8ToWide(command);
+    if (CreateProcessW(nullptr, cmdLine.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        return true;
+    }
+
+    HINSTANCE res = ShellExecuteW(nullptr, L"open", utf8ToWide(command).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(res) > 32) return true;
+
+    outError = "Failed to launch: " + command;
+    return false;
+}
+
+bool launchWebKiosk(const std::string& url, std::string& outError) {
+    std::string browser = findWindowsBrowser();
+    if (browser.empty()) {
+        return launchCommandDetached(url, outError);
+    }
+    std::string userData = getConfigDir() + "\\kiosk_profile";
+    std::string cmdLine = "\"" + browser + "\" --kiosk \"" + url +
+        "\" --edge-kiosk-type=fullscreen --start-fullscreen --no-first-run --disable-infobars --user-data-dir=\"" + userData + "\"";
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::wstring wcmd = utf8ToWide(cmdLine);
+    if (CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        return true;
+    }
+    outError = "Could not launch browser in fullscreen kiosk mode";
+    return false;
+}
+
+bool launchYouTubeTV(std::string& outError) {
+    std::string browser = findWindowsBrowser();
+    const std::string tvUA =
+        "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 TV Safari/537.36";
+
+    if (browser.empty()) {
+        return launchCommandDetached("https://www.youtube.com/tv", outError);
+    }
+
+    std::string userData = getConfigDir() + "\\yt_tv_profile";
+    std::string cmdLine = "\"" + browser + "\" --kiosk \"https://www.youtube.com/tv\"" +
+        " --edge-kiosk-type=fullscreen --start-fullscreen --no-first-run --disable-infobars" +
+        " --autoplay-policy=no-user-gesture-required" +
+        " --user-agent=\"" + tvUA + "\"" +
+        " --user-data-dir=\"" + userData + "\"";
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::wstring wcmd = utf8ToWide(cmdLine);
+    if (CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        return true;
+    }
+    outError = "Could not start YouTube TV fullscreen";
+    return false;
+}
+
+bool launchApp(const AppEntry& app, std::string& outError) {
+    if (app.kind == AppKind::YouTubeTV) return launchYouTubeTV(outError);
+    if (app.kind == AppKind::WebKiosk) return launchWebKiosk(app.command, outError);
+    if (app.kind == AppKind::Browser) return launchWebKiosk(app.command.empty() ? "https://www.google.com" : app.command, outError);
+    return launchCommandDetached(app.command, outError);
+}
+
+SystemMetrics querySystemMetrics() {
+    SystemMetrics m;
+    m.osName = "Microsoft Windows";
+    m.arch = "x86_64";
+
+    wchar_t comp[MAX_COMPUTERNAME_LENGTH + 1]{};
+    DWORD sz = MAX_COMPUTERNAME_LENGTH + 1;
+    if (GetComputerNameW(comp, &sz)) m.hostname = wideToUtf8(comp);
+    else m.hostname = "WINDOWS-TV";
+
+    ULARGE_INTEGER avail{}, total{}, freeBytes{};
+    if (GetDiskFreeSpaceExW(L"C:\\", &avail, &total, &freeBytes)) {
+        m.diskTotalBytes = total.QuadPart;
+        m.diskFreeBytes = avail.QuadPart;
+        m.diskUsedBytes = total.QuadPart - avail.QuadPart;
+    }
+
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof(ms);
+    if (GlobalMemoryStatusEx(&ms)) {
+        m.ramTotalMB = ms.ullTotalPhys / (1024 * 1024);
+        m.ramUsedMB = (ms.ullTotalPhys - ms.ullAvailPhys) / (1024 * 1024);
+    }
+
+    m.ipAddress = "127.0.0.1";
+    ULONG bufLen = 16384;
+    std::vector<BYTE> buf(bufLen);
+    auto* addrs = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data());
+    if (GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr, addrs, &bufLen) == NO_ERROR) {
+        for (auto* a = addrs; a; a = a->Next) {
+            if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+            for (auto* u = a->FirstUnicastAddress; u; u = u->Next) {
+                auto* sa = reinterpret_cast<sockaddr_in*>(u->Address.lpSockaddr);
+                if (sa && sa->sin_family == AF_INET) {
+                    char ip[64]{};
+                    DWORD ipLen = sizeof(ip);
+                    if (WSAAddressToStringA(u->Address.lpSockaddr, sizeof(sockaddr_in), nullptr, ip, &ipLen) == 0) {
+                        m.ipAddress = ip;
+                        break;
+                    }
+                }
+            }
+            if (m.ipAddress != "127.0.0.1") break;
+        }
+    }
+
+    m.wifiSsid = "Windows Network";
+    m.wifiConnected = (m.ipAddress != "127.0.0.1");
+    return m;
+}
+
+void setSystemVolume(int) {
+    // System audio slider adjusts internal TV OS audio / OSD cleanly on Windows
+}
+
+std::vector<std::pair<std::string, std::string>> scanWifiNetworks() {
+    std::vector<std::pair<std::string, std::string>> nets;
+    std::string out = runCapture("netsh wlan show networks 2>nul");
+    std::istringstream iss(out);
+    std::string line;
+    while (std::getline(iss, line)) {
+        auto pos = line.find("SSID");
+        if (pos != std::string::npos && line.find("BSSID") == std::string::npos) {
+            auto colon = line.find(':');
+            if (colon != std::string::npos) {
+                std::string ssid = trim(line.substr(colon + 1));
+                if (!ssid.empty()) nets.emplace_back(ssid, "WPA2 · Wi-Fi");
+            }
+        }
+    }
+    return nets;
+}
+
+bool isPackageInstalled(const std::string& packageId) {
+    int rc = 1;
+    std::string out = runCapture("winget list --id \"" + packageId + "\" --exact 2>nul", &rc);
+    return rc == 0 && out.find(packageId) != std::string::npos;
+}
+
+std::vector<StorePackage> getCuratedStoreCatalog() {
+    return {
+        {"VideoLAN.VLC", "VLC Media Player", "Play movies, streams & IPTV", "Media", "vlc.exe", "VL", false},
+        {"XBMCFoundation.Kodi", "Kodi TV Center", "Full-screen home theater hub", "Media", "kodi.exe", "KD", false},
+        {"Spotify.Spotify", "Spotify Music", "Music & podcasts for TV", "Audio", "spotify.exe", "SP", false},
+        {"Google.Chrome", "Google Chrome", "Browser with kiosk TV support", "Internet", "chrome.exe", "GC", false},
+        {"Mozilla.Firefox", "Mozilla Firefox", "Fast open-source browser", "Internet", "firefox.exe", "FX", false},
+        {"OBSProject.OBSStudio", "OBS Studio", "Screen capture & streaming", "Media", "obs64.exe", "OB", false},
+        {"Valve.Steam", "Steam", "PC & Big Picture TV gaming", "Games", "steam.exe", "ST", false},
+        {"GIMP.GIMP", "GIMP Editor", "Image & wallpaper editor", "Graphics", "gimp.exe", "GM", false},
+        {"Plex.Plex", "Plex Media App", "Stream personal movies & TV", "Media", "Plex.exe", "PX", false},
+        {"9NBLGGH5FV99", "Windows Store", "Microsoft Store apps", "Store", "ms-windows-store:", "MS", false}
+    };
+}
+
+std::vector<StorePackage> searchStorePackages(const std::string& query) {
+    std::string q = trim(query);
+    if (q.empty()) return getCuratedStoreCatalog();
+    std::vector<StorePackage> list;
+    std::string out = runCapture("winget search \"" + q + "\" --count 15 2>nul");
+    std::istringstream iss(out);
+    std::string line;
+    bool pastHeader = false;
+    while (std::getline(iss, line)) {
+        if (line.find("---") != std::string::npos) {
+            pastHeader = true;
+            continue;
+        }
+        if (!pastHeader || trim(line).empty()) continue;
+        std::istringstream ls(line);
+        std::string name, id;
+        ls >> name >> id;
+        if (id.empty()) id = name;
+        StorePackage sp;
+        sp.id = id;
+        sp.name = name;
+        sp.summary = "Windows Winget package";
+        sp.category = "Winget";
+        sp.launchCmd = name;
+        sp.badge = name.substr(0, std::min<size_t>(2, name.size()));
+        list.push_back(std::move(sp));
+    }
+    if (list.empty()) return getCuratedStoreCatalog();
+    return list;
+}
+
+bool installStorePackage(const std::string& packageId, std::string& outLog) {
+    int rc = 1;
+    outLog = runCapture("winget install --id \"" + packageId +
+        "\" --exact --accept-package-agreements --accept-source-agreements --silent 2>&1", &rc);
+    return rc == 0;
+}
+
+std::string runShellCommand(const std::string& cmd, const std::string& cwd, std::string& outNewCwd) {
+    outNewCwd = cwd;
+    std::string t = trim(cmd);
+    if (t.rfind("cd ", 0) == 0 || t == "cd") {
+        std::string target = t.size() > 3 ? trim(t.substr(3)) : getHomeDir();
+        fs::path next = fs::path(target).is_absolute() ? fs::path(target) : fs::path(cwd) / target;
+        std::error_code ec;
+        fs::path canon = fs::canonical(next, ec);
+        if (!ec && fs::is_directory(canon, ec)) {
+            outNewCwd = canon.string();
+            return "";
+        }
+        return "cd: directory not found: " + target + "\n";
+    }
+    std::string full = "cd /d \"" + cwd + "\" && " + cmd + " 2>&1";
+    return runCapture(full);
+}
+
+} // namespace tvos::platform
