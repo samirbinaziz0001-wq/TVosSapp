@@ -1,10 +1,13 @@
+#ifndef SDL_MAIN_HANDLED
 #define SDL_MAIN_HANDLED
+#endif
 
 #include "renderer.hpp"
 #include "tv_os_app.hpp"
 
 #include <SDL.h>
 #include <SDL_ttf.h>
+#include <cstdlib>
 #include <iostream>
 
 #ifdef _WIN32

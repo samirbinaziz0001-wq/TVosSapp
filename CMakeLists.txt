@@ -48,16 +48,19 @@ if(WIN32 AND MINGW)
         )
         string(REPLACE "-I" "" WIN_SDL_INC_RAW "${WIN_SDL_INC_RAW}")
         string(REPLACE "-lSDL2main" "" WIN_SDL_LIBS_RAW "${WIN_SDL_LIBS_RAW}")
+        string(REPLACE "-mwindows" "" WIN_SDL_LIBS_RAW "${WIN_SDL_LIBS_RAW}")
         separate_arguments(WIN_SDL_INC UNIX_COMMAND "${WIN_SDL_INC_RAW}")
         separate_arguments(WIN_SDL_LIBS UNIX_COMMAND "${WIN_SDL_LIBS_RAW}")
         target_include_directories(TVosSapp PRIVATE ${WIN_SDL_INC})
         target_link_options(TVosSapp PRIVATE -static -static-libgcc -static-libstdc++)
         target_link_libraries(TVosSapp PRIVATE
             -Wl,-Bstatic
+            -Wl,--start-group
             ${WIN_SDL_LIBS}
             -lwinpthread
+            -Wl,--end-group
             -Wl,-Bdynamic
-            ole32 oleaut32 shell32 uuid shlwapi winmm iphlpapi ws2_32 imm32 version setupapi rpcrt4 gdi32 user32 advapi32
+            ole32 oleaut32 shell32 uuid shlwapi winmm iphlpapi ws2_32 imm32 version setupapi rpcrt4 gdi32 user32 advapi32 usp10 dwrite cfgmgr32 hid bcrypt
         )
     else()
         find_package(SDL2 REQUIRED)

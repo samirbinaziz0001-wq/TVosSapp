@@ -429,16 +429,16 @@ bool isPackageInstalled(const std::string& packageId) {
 
 std::vector<StorePackage> getCuratedStoreCatalog() {
     return {
-        {"VideoLAN.VLC", "VLC Media Player", "Play movies, streams & IPTV", "Media", "vlc.exe", "VL", false},
-        {"XBMCFoundation.Kodi", "Kodi TV Center", "Full-screen home theater hub", "Media", "kodi.exe", "KD", false},
-        {"Spotify.Spotify", "Spotify Music", "Music & podcasts for TV", "Audio", "spotify.exe", "SP", false},
-        {"Google.Chrome", "Google Chrome", "Browser with kiosk TV support", "Internet", "chrome.exe", "GC", false},
-        {"Mozilla.Firefox", "Mozilla Firefox", "Fast open-source browser", "Internet", "firefox.exe", "FX", false},
-        {"OBSProject.OBSStudio", "OBS Studio", "Screen capture & streaming", "Media", "obs64.exe", "OB", false},
-        {"Valve.Steam", "Steam", "PC & Big Picture TV gaming", "Games", "steam.exe", "ST", false},
-        {"GIMP.GIMP", "GIMP Editor", "Image & wallpaper editor", "Graphics", "gimp.exe", "GM", false},
-        {"Plex.Plex", "Plex Media App", "Stream personal movies & TV", "Media", "Plex.exe", "PX", false},
-        {"9NBLGGH5FV99", "Windows Store", "Microsoft Store apps", "Store", "ms-windows-store:", "MS", false}
+        {"VideoLAN.VLC", "VLC Media Player", "Play movies, streams & IPTV", "Media", "vlc.exe", "VL", SettingIcon::Picture, false, false},
+        {"XBMCFoundation.Kodi", "Kodi TV Center", "Full-screen home theater hub", "Media", "kodi.exe", "KD", SettingIcon::Apps, false, false},
+        {"Spotify.Spotify", "Spotify Music", "Music & podcasts for TV", "Audio", "spotify.exe", "SP", SettingIcon::Sound, false, false},
+        {"Google.Chrome", "Google Chrome", "Browser with kiosk TV support", "Internet", "chrome.exe", "GC", SettingIcon::Network, false, false},
+        {"Mozilla.Firefox", "Mozilla Firefox", "Fast open-source browser", "Internet", "firefox.exe", "FX", SettingIcon::Network, false, false},
+        {"OBSProject.OBSStudio", "OBS Studio", "Screen capture & streaming", "Media", "obs64.exe", "OB", SettingIcon::Display, false, false},
+        {"Valve.Steam", "Steam", "PC & Big Picture TV gaming", "Games", "steam.exe", "ST", SettingIcon::Gamepad, false, false},
+        {"GIMP.GIMP", "GIMP Editor", "Image & wallpaper editor", "Graphics", "gimp.exe", "GM", SettingIcon::Wallpaper, false, false},
+        {"Plex.Plex", "Plex Media App", "Stream personal movies & TV", "Media", "Plex.exe", "PX", SettingIcon::Display, false, false},
+        {"9NBLGGH5FV99", "Windows Store", "Microsoft Store apps", "Store", "ms-windows-store:", "MS", SettingIcon::Apps, false, false}
     };
 }
 

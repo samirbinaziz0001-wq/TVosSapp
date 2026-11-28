@@ -84,6 +84,10 @@ jobs:
             mingw-w64-x86_64-SDL2_ttf
             mingw-w64-x86_64-freetype
             mingw-w64-x86_64-harfbuzz
+            mingw-w64-x86_64-glib2
+            mingw-w64-x86_64-gettext-runtime
+            mingw-w64-x86_64-libiconv
+            mingw-w64-x86_64-pcre2
             mingw-w64-x86_64-libpng
             mingw-w64-x86_64-zlib
             mingw-w64-x86_64-bzip2
@@ -119,7 +123,7 @@ jobs:
           done
 
           # Fail CI if TVosSapp.exe still imports SDL2/MinGW runtime DLLs (standalone .exe must not need DLLs)
-          if objdump -p build-win/TVosSapp.exe | grep -qiE "SDL2|libwinpthread|libstdc\+\+|libgcc_s|libfreetype|libharfbuzz|libpng|zlib1|libbz2|libbrotli|libgraphite2"; then
+          if objdump -p build-win/TVosSapp.exe | grep -qiE "SDL2|libwinpthread|libstdc\+\+|libgcc_s|libfreetype|libharfbuzz|libglib|libintl|libiconv|libpcre2|libpng|zlib1|libbz2|libbrotli|libgraphite2"; then
             echo "ERROR: TVosSapp.exe still has non-Windows DLL imports!"
             exit 1
           fi
