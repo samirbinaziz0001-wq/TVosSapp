@@ -26,7 +26,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             cmake g++ make pkg-config dpkg-dev \
-            libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev
+            libsdl2-dev libsdl2-ttf-dev
 
       - name: Configure and compile pure C++20 binaries
         run: |
@@ -43,7 +43,7 @@ jobs:
           Section: misc
           Priority: optional
           Architecture: amd64
-          Depends: libsdl2-2.0-0, libsdl2-ttf-2.0-0, libsdl2-image-2.0-0, fonts-dejavu-core
+          Depends: libsdl2-2.0-0, libsdl2-ttf-2.0-0, fonts-dejavu-core
           Maintainer: samirbinaziz0001-wq <https://github.com/samirbinaziz0001-wq/TVosSapp>
           Description: Pure C++20 Fullscreen Smart TV OS Launcher for Debian 13
            Full-screen D-Pad controlled TV launcher integrating Debian apps,
@@ -70,7 +70,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup MSYS2 MinGW64 + SDL2 + NSIS
+      - name: Setup MSYS2 MinGW64 + Static SDL2 + NSIS
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -82,26 +82,48 @@ jobs:
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-SDL2
             mingw-w64-x86_64-SDL2_ttf
-            mingw-w64-x86_64-SDL2_image
+            mingw-w64-x86_64-freetype
+            mingw-w64-x86_64-harfbuzz
+            mingw-w64-x86_64-libpng
+            mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-bzip2
+            mingw-w64-x86_64-brotli
+            mingw-w64-x86_64-graphite2
             mingw-w64-x86_64-nsis
             zip
 
-      - name: Configure and compile Windows .exe
+      - name: Configure and compile static Windows .exe
         run: |
           cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build-win
 
-      - name: Bundle runtime DLLs and build TVosSapp-Setup.exe
+      - name: Verify zero MinGW DLL dependencies and package TVosSapp-Setup.exe
         run: |
           mkdir -p packaging/windows/dist
           cp build-win/TVosSapp.exe packaging/windows/dist/
           cp build-win/tvos-add.exe packaging/windows/dist/
-          # Copy required MinGW SDL2 runtime DLLs alongside TVosSapp.exe
-          for dll in SDL2.dll SDL2_ttf.dll SDL2_image.dll libfreetype-6.dll libharfbuzz-0.dll libpng16-16.dll libjpeg-8.dll libwebp-7.dll zlib1.dll libbz2-1.dll libbrotlidec.dll libbrotlicommon.dll libgraphite2.dll libglib-2.0-0.dll libintl-8.dll libiconv-2.dll libpcre2-8-0.dll; do
-            if [ -f "/mingw64/bin/${dll}" ]; then
-              cp "/mingw64/bin/${dll}" packaging/windows/dist/
-            fi
+
+          echo "=== Direct DLL imports of TVosSapp.exe ==="
+          objdump -p build-win/TVosSapp.exe | grep "DLL Name:" || true
+          echo "=== Direct DLL imports of tvos-add.exe ==="
+          objdump -p build-win/tvos-add.exe | grep "DLL Name:" || true
+
+          # Belt-and-suspenders: if any MinGW DLL is referenced dynamically, bundle it and its transitive deps
+          for exe in build-win/TVosSapp.exe build-win/tvos-add.exe; do
+            ldd "$exe" | awk '/\/mingw64\/bin\//{print $3}' | while read -r dllpath; do
+              if [ -f "$dllpath" ]; then
+                echo "Bundling fallback DLL: $dllpath"
+                cp -u "$dllpath" packaging/windows/dist/
+              fi
+            done
           done
+
+          # Fail CI if TVosSapp.exe still imports SDL2/MinGW runtime DLLs (standalone .exe must not need DLLs)
+          if objdump -p build-win/TVosSapp.exe | grep -qiE "SDL2|libwinpthread|libstdc\+\+|libgcc_s|libfreetype|libharfbuzz|libpng|zlib1|libbz2|libbrotli|libgraphite2"; then
+            echo "ERROR: TVosSapp.exe still has non-Windows DLL imports!"
+            exit 1
+          fi
+
           makensis packaging/windows/installer.nsi
           mv packaging/windows/TVosSapp-Setup.exe .
           cp build-win/TVosSapp.exe .

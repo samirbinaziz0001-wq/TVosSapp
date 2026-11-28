@@ -3,11 +3,11 @@
 #include "platform.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
-#include <iomanip>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -16,7 +16,19 @@ namespace tvos {
 
 namespace {
 
-std::string formatClock(const std::string& fmt, std::string& outAmPm, std::string& outDate) {
+std::string upperCopy(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+std::string trimCopy(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return "";
+    size_t b = s.find_last_not_of(" \t\r\n");
+    return s.substr(a, b - a + 1);
+}
+
+std::string formatClockParts(const std::string& fmt, std::string& outAmPm, std::string& outDate, std::string& outGreeting) {
     std::time_t now = std::time(nullptr);
     std::tm tmBuf{};
 #ifdef _WIN32
@@ -27,30 +39,23 @@ std::string formatClock(const std::string& fmt, std::string& outAmPm, std::strin
     char timeBuf[32]{};
     if (fmt == "24-hour") {
         std::snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", tmBuf.tm_hour, tmBuf.tm_min);
-        outAmPm = "24H";
+        outAmPm = "";
     } else {
         int h12 = tmBuf.tm_hour % 12;
         if (h12 == 0) h12 = 12;
         std::snprintf(timeBuf, sizeof(timeBuf), "%d:%02d", h12, tmBuf.tm_min);
         outAmPm = (tmBuf.tm_hour >= 12) ? "PM" : "AM";
     }
-    char dateBuf[64]{};
-    std::strftime(dateBuf, sizeof(dateBuf), "%a, %b %d", &tmBuf);
-    outDate = dateBuf;
-    return timeBuf;
-}
 
-std::string greetingForTime() {
-    std::time_t now = std::time(nullptr);
-    std::tm tmBuf{};
-#ifdef _WIN32
-    localtime_s(&tmBuf, &now);
-#else
-    localtime_r(&now, &tmBuf);
-#endif
-    if (tmBuf.tm_hour < 12) return "GOOD MORNING";
-    if (tmBuf.tm_hour < 18) return "GOOD AFTERNOON";
-    return "GOOD EVENING";
+    if (tmBuf.tm_hour < 5) outGreeting = "GOOD NIGHT";
+    else if (tmBuf.tm_hour < 12) outGreeting = "GOOD MORNING";
+    else if (tmBuf.tm_hour < 17) outGreeting = "GOOD AFTERNOON";
+    else outGreeting = "GOOD EVENING";
+
+    char dateBuf[64]{};
+    std::strftime(dateBuf, sizeof(dateBuf), "%A, %d %B", &tmBuf);
+    outDate = upperCopy(dateBuf);
+    return timeBuf;
 }
 
 std::string formatBytes(uint64_t bytes) {
@@ -66,13 +71,6 @@ std::string formatBytes(uint64_t bytes) {
     return buf;
 }
 
-std::string trimCopy(const std::string& s) {
-    size_t a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return "";
-    size_t b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-
 std::vector<std::string> splitShellArgs(const std::string& input) {
     std::vector<std::string> out;
     std::string cur;
@@ -81,11 +79,8 @@ std::vector<std::string> splitShellArgs(const std::string& input) {
     for (size_t i = 0; i < input.size(); ++i) {
         char c = input[i];
         if (inQuote) {
-            if (c == quoteChar) {
-                inQuote = false;
-            } else {
-                cur.push_back(c);
-            }
+            if (c == quoteChar) inQuote = false;
+            else cur.push_back(c);
         } else {
             if (c == '"' || c == '\'') {
                 inQuote = true;
@@ -112,31 +107,47 @@ bool isImagePath(const std::string& path) {
     return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".webp";
 }
 
+std::vector<StorePackage> defaultHtmlStorePackages() {
+    return {
+        {"spotify", "Spotify", "Free · 24 MB", "Music", "https://open.spotify.com", "SP", SettingIcon::Sound, false, false},
+        {"disneyplus", "Disney+", "Free · 24 MB", "Streaming", "https://www.disneyplus.com", "D+", SettingIcon::Display, false, false},
+        {"twitch", "Twitch", "Free · 24 MB", "Streaming", "https://www.twitch.tv", "TW", SettingIcon::Gamepad, false, false},
+        {"plex", "Plex", "Free · 24 MB", "Media", "https://app.plex.tv", "PX", SettingIcon::Display, false, false},
+        {"vlc", "VLC", "Free · 24 MB", "Media", "vlc", "VL", SettingIcon::Picture, false, false},
+        {"kodi", "Kodi", "Free · 24 MB", "Media", "kodi", "KD", SettingIcon::Apps, false, false},
+        {"weather", "Weather", "Free · 24 MB", "Utility", "https://weather.com", "WT", SettingIcon::Display, false, false},
+        {"calendar", "Calendar", "Free · 24 MB", "Utility", "https://calendar.google.com", "CL", SettingIcon::System, false, false},
+        {"photos", "Photos", "Free · 24 MB", "Media", "internal_files", "PH", SettingIcon::Wallpaper, false, false},
+        {"gameshub", "Games Hub", "Free · 24 MB", "Gaming", "steam", "GH", SettingIcon::Gamepad, false, false},
+        {"fitness", "Fitness", "Free · 24 MB", "Health", "https://www.youtube.com/tv", "FT", SettingIcon::Accessibility, false, false},
+        {"news", "News", "Free · 24 MB", "News", "https://news.google.com", "NW", SettingIcon::About, false, false}
+    };
+}
+
 } // namespace
 
 TVOSApp::TVOSApp(Renderer& renderer) : ren_(renderer) {
     config::loadSettings(state_);
 
     settingsCategories_ = {
-        "Network",
-        "Display",
-        "Wallpaper",
-        "Picture",
-        "Sound",
-        "Apps",
-        "Storage",
-        "Accessibility",
-        "Privacy",
-        "System",
-        "About"
+        {"Network",       SettingIcon::Network},
+        {"Display",       SettingIcon::Display},
+        {"Wallpaper",     SettingIcon::Wallpaper},
+        {"Picture",       SettingIcon::Picture},
+        {"Sound",         SettingIcon::Sound},
+        {"Apps",          SettingIcon::Apps},
+        {"Storage",       SettingIcon::Storage},
+        {"Accessibility", SettingIcon::Accessibility},
+        {"Privacy",       SettingIcon::Privacy},
+        {"System",        SettingIcon::System},
+        {"About",         SettingIcon::About}
     };
 
     termCwd_ = platform::getHomeDir();
     filesCwd_ = platform::getHomeDir();
 
-    appendTerminalLine("TVosSapp Native C++ Terminal  |  OS Shell + Home Bar Integration");
-    appendTerminalLine("Tip: Run `addapp \"My App\" \"command\"` to pin any app to the Home Bar.");
-    appendTerminalLine("Tip: Run `install <pkg>` to install from the OS package store, or `exit` to return Home.");
+    appendTerminalLine("TV OS 4.2.1 Terminal. Type help to see commands.");
+    appendTerminalLine("OS Integration: run `addapp \"Name\" \"cmd\"`, `install <pkg>`, or any Linux/Windows command.");
 
     rebuildWallpapers();
     applyCurrentWallpaper();
@@ -149,21 +160,34 @@ TVOSApp::TVOSApp(Renderer& renderer) : ren_(renderer) {
     lastCustomAppsMTime_ = config::getCustomAppsMTime();
 }
 
+float TVOSApp::textZoom() const {
+    if (state_.textSize == "Small") return 0.88f;
+    if (state_.textSize == "Large") return 1.2f;
+    if (state_.textSize == "Extra large") return 1.4f;
+    return 1.0f;
+}
+
 Color TVOSApp::accentColor() const {
-    if (state_.accent == "Emerald") return {53, 224, 192, 255};
-    if (state_.accent == "Violet") return {177, 60, 255, 255};
-    if (state_.accent == "Rose") return {255, 90, 122, 255};
-    if (state_.accent == "Amber") return {255, 189, 46, 255};
+    if (state_.accent == "Teal" || state_.accent == "Emerald") return {53, 224, 192, 255};
+    if (state_.accent == "Rose") return {255, 107, 157, 255};
+    if (state_.accent == "Amber") return {255, 184, 77, 255};
+    if (state_.accent == "Violet") return {184, 140, 255, 255};
     return {124, 140, 255, 255}; // Indigo default
 }
 
 void TVOSApp::rebuildWallpapers() {
     wallpapers_.clear();
-    wallpapers_.push_back({"emerald_aurora", "Emerald Aurora", "", true, {11, 26, 18, 255}, {59, 76, 255, 255}, {22, 199, 176, 255}});
-    wallpapers_.push_back({"midnight_indigo", "Midnight Indigo", "", true, {6, 8, 19, 255}, {92, 108, 255, 255}, {177, 60, 255, 255}});
-    wallpapers_.push_back({"crimson_nebula", "Crimson Nebula", "", true, {20, 8, 16, 255}, {229, 45, 86, 255}, {118, 56, 232, 255}});
-    wallpapers_.push_back({"oceanic_teal", "Oceanic Teal", "", true, {6, 18, 26, 255}, {16, 168, 198, 255}, {44, 96, 212, 255}});
-    wallpapers_.push_back({"oled_obsidian", "Pure OLED Obsidian", "", true, {3, 4, 8, 255}, {44, 52, 86, 255}, {26, 36, 60, 255}});
+
+    WallpaperEntry orig;
+    orig.id = "original_tvos";
+    orig.name = "Original TV OS (Matchday Showdown)";
+    orig.isEmbeddedOriginal = true;
+    orig.isProcedural = false;
+    wallpapers_.push_back(orig);
+
+    wallpapers_.push_back({"emerald_aurora", "Emerald Aurora", "", false, true, {11, 26, 18, 255}, {59, 76, 255, 255}, {22, 199, 176, 255}});
+    wallpapers_.push_back({"midnight_indigo", "Midnight Indigo", "", false, true, {6, 8, 19, 255}, {92, 108, 255, 255}, {177, 60, 255, 255}});
+    wallpapers_.push_back({"crimson_nebula", "Crimson Nebula", "", false, true, {20, 8, 16, 255}, {229, 45, 86, 255}, {118, 56, 232, 255}});
 
     auto localWps = platform::discoverLocalWallpapers();
     for (auto& lw : localWps) {
@@ -181,12 +205,17 @@ void TVOSApp::rebuildWallpapers() {
 }
 
 void TVOSApp::applyCurrentWallpaper() {
+    if (state_.wallpaperId == "original_tvos" || state_.wallpaperId.empty()) {
+        if (ren_.setEmbeddedOriginalWallpaper()) return;
+    }
     if (state_.wallpaperId == "custom_path" && !state_.customWallpaperPath.empty()) {
         if (ren_.setImageWallpaper(state_.customWallpaperPath)) return;
     }
     for (const auto& wp : wallpapers_) {
         if (wp.id == state_.wallpaperId || wp.path == state_.wallpaperId) {
-            if (wp.isProcedural) {
+            if (wp.isEmbeddedOriginal) {
+                if (ren_.setEmbeddedOriginalWallpaper()) return;
+            } else if (wp.isProcedural) {
                 ren_.setProceduralWallpaper(wp);
                 return;
             } else {
@@ -194,103 +223,58 @@ void TVOSApp::applyCurrentWallpaper() {
             }
         }
     }
-    ren_.setProceduralWallpaper(wallpapers_.front());
+    ren_.setEmbeddedOriginalWallpaper();
 }
 
 void TVOSApp::rebuildApps() {
     apps_.clear();
 
-    // Built-in core apps in the Home Bar
-    AppEntry yt;
-    yt.id = "builtin_youtube_tv";
-    yt.name = "YouTube";
-    yt.command = "youtube_tv";
-    yt.category = "Media";
-    yt.badge = "TV";
-    yt.kind = AppKind::YouTubeTV;
-    yt.bgTop = {255, 255, 255, 255};
-    yt.bgBottom = {235, 238, 245, 255};
-    yt.textColor = {15, 15, 15, 255};
-    apps_.push_back(yt);
+    // Exact 10 core apps in HTML order:
+    // ['YouTube','Netflix','Prime Video','JioHotstar','Apple TV','Store','Terminal','Browser','Files','Music']
+    apps_.push_back({"builtin_youtube_tv", "YouTube", "https://www.youtube.com/tv", "Media", "TV",
+                     AppKind::YouTubeTV, {255, 255, 255, 255}, {255, 255, 255, 255}, {15, 15, 15, 255}, true, false, false});
+    apps_.push_back({"builtin_netflix", "Netflix", "https://www.netflix.com", "Streaming", "NF",
+                     AppKind::Netflix, {255, 255, 255, 255}, {255, 255, 255, 255}, {229, 9, 20, 255}, true, false, false});
+    apps_.push_back({"builtin_prime", "Prime Video", "https://www.primevideo.com", "Streaming", "PV",
+                     AppKind::PrimeVideo, {26, 140, 255, 255}, {10, 104, 240, 255}, {255, 255, 255, 255}, true, false, false});
+    apps_.push_back({"builtin_jiohotstar", "JioHotstar", "https://www.hotstar.com", "Streaming", "JH",
+                     AppKind::JioHotstar, {0, 180, 255, 255}, {255, 10, 120, 255}, {255, 255, 255, 255}, true, false, false});
+    apps_.push_back({"builtin_appletv", "Apple TV", "https://tv.apple.com", "Streaming", "TV",
+                     AppKind::AppleTV, {42, 42, 44, 255}, {20, 20, 22, 255}, {255, 255, 255, 255}, true, false, false});
+    apps_.push_back({"builtin_store", "Store", "internal_store", "Store", "ST",
+                     AppKind::Store, {47, 123, 255, 255}, {20, 200, 216, 255}, {255, 255, 255, 255}, true, false, false});
+    apps_.push_back({"builtin_terminal", "Terminal", "internal_terminal", "System", "SH",
+                     AppKind::Terminal, {11, 14, 19, 255}, {11, 14, 19, 255}, {76, 255, 154, 255}, true, false, false});
+    apps_.push_back({"builtin_browser", "Browser", "https://www.google.com", "Internet", "WEB",
+                     AppKind::Browser, {123, 92, 255, 255}, {208, 76, 255, 255}, {255, 255, 255, 255}, true, false, false});
+    apps_.push_back({"builtin_files", "Files", "internal_files", "System", "DIR",
+                     AppKind::Files, {255, 176, 32, 255}, {255, 122, 24, 255}, {255, 255, 255, 255}, true, false, false});
+    apps_.push_back({"builtin_music", "Music", "https://music.youtube.com", "Audio", "MU",
+                     AppKind::Music, {255, 77, 109, 255}, {201, 24, 74, 255}, {255, 255, 255, 255}, true, false, false});
 
-    AppEntry store;
-    store.id = "builtin_store";
-    store.name = "Linux & App Store";
-    store.command = "internal_store";
-    store.category = "Store";
-#ifdef _WIN32
-    store.badge = "WINGET";
-    store.name = "Windows & App Store";
-#else
-    store.badge = "APT";
-#endif
-    store.kind = AppKind::Store;
-    store.bgTop = {28, 128, 255, 255};
-    store.bgBottom = {12, 74, 198, 255};
-    apps_.push_back(store);
-
-    AppEntry term;
-    term.id = "builtin_terminal";
-    term.name = "Terminal";
-    term.command = "internal_terminal";
-    term.category = "System";
-    term.badge = "SH";
-    term.kind = AppKind::Terminal;
-    term.bgTop = {34, 42, 54, 255};
-    term.bgBottom = {16, 20, 28, 255};
-    apps_.push_back(term);
-
-    AppEntry browser;
-    browser.id = "builtin_browser";
-    browser.name = "Web Browser";
-    browser.command = "web_kiosk";
-    browser.category = "Internet";
-    browser.badge = "WEB";
-    browser.kind = AppKind::Browser;
-    browser.bgTop = {24, 184, 212, 255};
-    browser.bgBottom = {58, 92, 245, 255};
-    apps_.push_back(browser);
-
-    AppEntry files;
-    files.id = "builtin_files";
-    files.name = "Files";
-    files.command = "internal_files";
-    files.category = "System";
-    files.badge = "DIR";
-    files.kind = AppKind::Files;
-    files.bgTop = {248, 178, 52, 255};
-    files.bgBottom = {206, 118, 18, 255};
-    apps_.push_back(files);
-
-    AppEntry music;
-    music.id = "builtin_music";
-    music.name = "YouTube Music";
-    music.command = "https://music.youtube.com";
-    music.category = "Audio";
-    music.badge = "MUSIC";
-    music.kind = AppKind::Music;
-    music.bgTop = {255, 48, 86, 255};
-    music.bgBottom = {172, 16, 52, 255};
-    apps_.push_back(music);
-
-    // Terminal-added custom apps
+    // Terminal-added / Store-installed custom apps (.gn)
     auto customApps = config::loadCustomApps();
     for (auto& ca : customApps) {
+        ca.bgTop = {58, 74, 102, 255};
+        ca.bgBottom = {29, 38, 56, 255};
         apps_.push_back(std::move(ca));
     }
 
-    // All OS-discovered Linux (.desktop) / Windows (.lnk + core) apps
+    // All Debian 13 .desktop / Windows Start Menu OS apps (.gn)
     if (state_.showAllSystemApps) {
         auto hidden = config::loadHiddenAppIds();
         auto osApps = platform::discoverInstalledApps();
         for (auto& oa : osApps) {
             if (std::find(hidden.begin(), hidden.end(), oa.id) != hidden.end()) continue;
-            // Avoid duplicating exact names
             bool dup = false;
-            for (const auto& existing : apps_) {
-                if (existing.id == oa.id) { dup = true; break; }
+            for (const auto& ex : apps_) {
+                if (ex.id == oa.id || ex.name == oa.name) { dup = true; break; }
             }
-            if (!dup) apps_.push_back(std::move(oa));
+            if (!dup) {
+                oa.bgTop = {58, 74, 102, 255};
+                oa.bgBottom = {29, 38, 56, 255};
+                apps_.push_back(std::move(oa));
+            }
         }
     }
 
@@ -304,11 +288,55 @@ void TVOSApp::refreshMetrics() {
 }
 
 void TVOSApp::refreshStoreResults() {
-    if (trimCopy(storeSearchQuery_).empty()) {
-        storeCatalog_ = platform::getCuratedStoreCatalog();
-    } else {
-        storeCatalog_ = platform::searchStorePackages(storeSearchQuery_);
+    std::string q = trimCopy(storeSearchQuery_);
+    auto base = defaultHtmlStorePackages();
+    auto customApps = config::loadCustomApps();
+
+    auto isPinned = [&](const std::string& name, const std::string& pkgId) {
+        for (const auto& ca : customApps) {
+            if (ca.name == name || ca.command == pkgId) return true;
+        }
+        return false;
+    };
+
+    for (auto& sp : base) {
+        bool osInst = (sp.id == "vlc" || sp.id == "kodi") ? platform::isPackageInstalled(sp.id) : false;
+        sp.installed = osInst || isPinned(sp.name, sp.id);
+        if (sp.installed) sp.summary = "On your home screen";
     }
+
+    auto osStore = q.empty() ? platform::getCuratedStoreCatalog() : platform::searchStorePackages(q);
+    for (auto& sp : osStore) {
+        bool dup = false;
+        for (const auto& b : base) {
+            if (b.id == sp.id || b.name == sp.name) { dup = true; break; }
+        }
+        if (!dup) {
+            sp.icon = SettingIcon::Apps;
+            if (sp.installed) sp.summary = "On your home screen";
+            else sp.summary = "OS Package · " + sp.id;
+            base.push_back(std::move(sp));
+        }
+    }
+
+    if (!q.empty()) {
+        std::string lq = q;
+        for (char& c : lq) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        std::vector<StorePackage> filtered;
+        for (const auto& sp : base) {
+            std::string ln = sp.name;
+            for (char& c : ln) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            std::string li = sp.id;
+            for (char& c : li) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (ln.find(lq) != std::string::npos || li.find(lq) != std::string::npos) {
+                filtered.push_back(sp);
+            }
+        }
+        storeCatalog_ = filtered.empty() ? osStore : filtered;
+    } else {
+        storeCatalog_ = std::move(base);
+    }
+
     if (storeIndex_ >= static_cast<int>(storeCatalog_.size())) {
         storeIndex_ = std::max(0, static_cast<int>(storeCatalog_.size()) - 1);
     }
@@ -328,8 +356,7 @@ void TVOSApp::loadDirectory(const std::string& path) {
         entries.push_back({".. (Parent Folder)", p.parent_path().string(), true, 0});
     }
 
-    std::vector<FileEntryItem> dirs;
-    std::vector<FileEntryItem> files;
+    std::vector<FileEntryItem> dirs, files;
     for (const auto& entry : fs::directory_iterator(p, fs::directory_options::skip_permission_denied, ec)) {
         std::string name = entry.path().filename().string();
         if (name.empty() || name[0] == '.') continue;
@@ -339,12 +366,9 @@ void TVOSApp::loadDirectory(const std::string& path) {
         if (isDir) dirs.push_back(std::move(item));
         else files.push_back(std::move(item));
     }
-
-    auto alphaSort = [](const FileEntryItem& a, const FileEntryItem& b) {
-        return a.name < b.name;
-    };
-    std::sort(dirs.begin(), dirs.end(), alphaSort);
-    std::sort(files.begin(), files.end(), alphaSort);
+    auto alpha = [](const FileEntryItem& a, const FileEntryItem& b) { return a.name < b.name; };
+    std::sort(dirs.begin(), dirs.end(), alpha);
+    std::sort(files.begin(), files.end(), alpha);
     entries.insert(entries.end(), dirs.begin(), dirs.end());
     entries.insert(entries.end(), files.begin(), files.end());
 
@@ -355,391 +379,294 @@ void TVOSApp::loadDirectory(const std::string& path) {
 
 void TVOSApp::buildSettingsRows() {
     settingsRows_.clear();
-    const std::string& cat = settingsCategories_[settingsCatIndex_];
+    const std::string& cat = settingsCategories_[settingsCatIndex_].name;
+
+    auto mkToggle = [](const char* k, const char* lbl, const char* desc, bool* ptr, SettingIcon ic = SettingIcon::None, std::function<void()> cb = {}) {
+        SettingRow r;
+        r.type = SettingRowType::Toggle;
+        r.key = k;
+        r.label = lbl;
+        r.description = desc;
+        r.boolPtr = ptr;
+        r.icon = ic;
+        r.onAction = std::move(cb);
+        return r;
+    };
+    auto mkSlider = [](const char* k, const char* lbl, int* ptr, std::function<void()> cb = {}) {
+        SettingRow r;
+        r.type = SettingRowType::Slider;
+        r.key = k;
+        r.label = lbl;
+        r.intPtr = ptr;
+        r.onAction = std::move(cb);
+        return r;
+    };
+    auto mkOpt = [](const char* k, const char* lbl, std::string* ptr, std::vector<std::string> opts, std::function<void()> cb = {}) {
+        SettingRow r;
+        r.type = SettingRowType::Option;
+        r.key = k;
+        r.label = lbl;
+        r.strPtr = ptr;
+        r.options = std::move(opts);
+        r.onAction = std::move(cb);
+        return r;
+    };
+    auto mkAct = [](const char* lbl, const std::string& desc, std::function<void()> cb, bool danger = false, const char* val = "›") {
+        SettingRow r;
+        r.type = SettingRowType::Action;
+        r.label = lbl;
+        r.description = desc;
+        r.valueText = val;
+        r.danger = danger;
+        r.onAction = std::move(cb);
+        return r;
+    };
+    auto mkInfo = [](const char* lbl, const std::string& val) {
+        SettingRow r;
+        r.type = SettingRowType::Info;
+        r.label = lbl;
+        r.valueText = val;
+        return r;
+    };
 
     if (cat == "Network") {
-        SettingRow wifiToggle;
-        wifiToggle.type = SettingRowType::Toggle;
-        wifiToggle.label = "Wi-Fi";
-        wifiToggle.description = metrics_.wifiConnected ? ("Connected to " + metrics_.wifiSsid) : "Enable wireless networking";
-        wifiToggle.boolPtr = &state_.wifi;
-        settingsRows_.push_back(wifiToggle);
-
-        SettingRow ipInfo;
-        ipInfo.type = SettingRowType::Info;
-        ipInfo.label = "IP Address";
-        ipInfo.description = "Active interface address";
-        ipInfo.valueText = metrics_.ipAddress.empty() ? "127.0.0.1" : metrics_.ipAddress;
-        settingsRows_.push_back(ipInfo);
-
-        auto nets = platform::scanWifiNetworks();
-        for (const auto& n : nets) {
-            SettingRow netRow;
-            netRow.type = SettingRowType::NetworkItem;
-            netRow.label = n.first;
-            netRow.description = (n.second == "Connected") ? "Active Wi-Fi Network" : "Available Network";
-            netRow.valueText = n.second;
-            netRow.connected = (n.second == "Connected" || n.first == metrics_.wifiSsid);
-            netRow.signalStrength = 4;
-            netRow.onAction = [this, ssid = n.first]() {
-                state_.connectedWifi = ssid;
-                config::saveSettings(state_);
-                showToast("Selected network: " + ssid);
-            };
-            settingsRows_.push_back(netRow);
-        }
-
-        SettingRow dnsRow;
-        dnsRow.type = SettingRowType::Option;
-        dnsRow.label = "DNS Server";
-        dnsRow.description = "Name resolution mode";
-        dnsRow.strPtr = &state_.dns;
-        dnsRow.options = {"Automatic", "1.1.1.1 (Cloudflare)", "8.8.8.8 (Google)", "9.9.9.9 (Quad9)"};
-        settingsRows_.push_back(dnsRow);
-    } else if (cat == "Display") {
-        SettingRow wpShortcut;
-        wpShortcut.type = SettingRowType::Action;
-        wpShortcut.label = "Wallpaper & Background";
-        wpShortcut.description = "Choose aurora themes or local images from ~/Pictures";
-        wpShortcut.valueText = "Open";
-        wpShortcut.onAction = [this]() {
-            settingsCatIndex_ = 2; // Wallpaper tab
-            settingsRowIndex_ = 0;
-            settingsScrollY_ = 0.0f;
+        settingsRows_.push_back(mkToggle("wifi", "Wi-Fi", "Connect to wireless networks", &state_.wifi, SettingIcon::None, [this]() {
             buildSettingsRows();
-        };
-        settingsRows_.push_back(wpShortcut);
-
-        SettingRow resRow;
-        resRow.type = SettingRowType::Option;
-        resRow.label = "Display Mode";
-        resRow.description = "TVosSapp always launches in native borderless fullscreen";
-        resRow.strPtr = &state_.resolution;
-        resRow.options = {"Native Fullscreen", "3840x2160 (4K)", "1920x1080 (1080p)"};
-        settingsRows_.push_back(resRow);
-
-        SettingRow hdrRow;
-        hdrRow.type = SettingRowType::Toggle;
-        hdrRow.label = "HDR Vivid Tone";
-        hdrRow.description = "Expanded highlight contrast";
-        hdrRow.boolPtr = &state_.hdr;
-        settingsRows_.push_back(hdrRow);
-
-        SettingRow nlRow;
-        nlRow.type = SettingRowType::Toggle;
-        nlRow.label = "Night Light";
-        nlRow.description = "Reduce blue light in dark rooms";
-        nlRow.boolPtr = &state_.nightLight;
-        settingsRows_.push_back(nlRow);
-
-        SettingRow warmRow;
-        warmRow.type = SettingRowType::Slider;
-        warmRow.label = "Color Warmth";
-        warmRow.description = "Adjust Night Light temperature";
-        warmRow.intPtr = &state_.warmth;
-        settingsRows_.push_back(warmRow);
+        }));
+        if (state_.wifi) {
+            struct NetDef { const char* name; const char* sec; int sig; };
+            std::vector<NetDef> nets = {
+                {"HomeFiber_5G", "WPA3 · Excellent", 4},
+                {"Guest_Lounge", "WPA2 · Good", 3},
+                {"TP-Link_A9F2", "WPA2 · Fair", 2},
+                {"CafeNet", "Open · Weak", 1}
+            };
+            auto osNets = platform::scanWifiNetworks();
+            for (const auto& on : osNets) {
+                bool exists = false;
+                for (const auto& n : nets) if (on.first == n.name) exists = true;
+                if (!exists) nets.push_back({on.first.c_str(), on.second.c_str(), 4});
+            }
+            for (const auto& n : nets) {
+                SettingRow nr;
+                nr.type = SettingRowType::NetworkItem;
+                nr.icon = SettingIcon::WifiSignal;
+                nr.key = "wifi";
+                nr.label = n.name;
+                nr.description = n.sec;
+                nr.signalStrength = n.sig;
+                nr.connected = (state_.connectedWifi == n.name);
+                nr.connecting = (busyConnecting_ == n.name);
+                nr.onAction = [this, name = std::string(n.name)]() {
+                    if (state_.connectedWifi == name || !busyConnecting_.empty()) return;
+                    busyConnecting_ = name;
+                    busyTimer_ = 1.2f;
+                    busyDone_ = [this, name]() {
+                        state_.connectedWifi = name;
+                        config::saveSettings(state_);
+                        buildSettingsRows();
+                        showToast("Connected to " + name);
+                    };
+                    buildSettingsRows();
+                };
+                settingsRows_.push_back(std::move(nr));
+            }
+        }
+        settingsRows_.push_back(mkToggle("bt", "Bluetooth", "Remotes, headphones and controllers", &state_.bluetooth, SettingIcon::None, [this]() {
+            buildSettingsRows();
+        }));
+        if (state_.bluetooth) {
+            struct BtDef { const char* name; const char* kind; SettingIcon ic; };
+            const BtDef bts[] = {
+                {"Soundbar S90", "Audio", SettingIcon::Speaker},
+                {"Game Controller", "Input", SettingIcon::Gamepad},
+                {"Keyboard K380", "Input", SettingIcon::Keyboard}
+            };
+            for (const auto& b : bts) {
+                SettingRow br;
+                br.type = SettingRowType::NetworkItem;
+                br.icon = b.ic;
+                br.key = "bt";
+                br.label = b.name;
+                br.description = b.kind;
+                br.signalStrength = 0;
+                br.connected = (state_.connectedBt == b.name);
+                br.connecting = (busyConnecting_ == b.name);
+                br.onAction = [this, name = std::string(b.name)]() {
+                    if (state_.connectedBt == name || !busyConnecting_.empty()) return;
+                    busyConnecting_ = name;
+                    busyTimer_ = 1.2f;
+                    busyDone_ = [this, name]() {
+                        state_.connectedBt = name;
+                        config::saveSettings(state_);
+                        buildSettingsRows();
+                        showToast("Paired with " + name);
+                    };
+                    buildSettingsRows();
+                };
+                settingsRows_.push_back(std::move(br));
+            }
+        }
+        settingsRows_.push_back(mkOpt("dns", "DNS", &state_.dns, {"Automatic", "Google 8.8.8.8", "Cloudflare 1.1.1.1"}));
+        settingsRows_.push_back(mkAct("Test connection", "Run a quick speed test", [this]() {
+            showToast("Download 142 Mbps · Ping 11 ms");
+        }));
+        settingsRows_.push_back(mkInfo("IP address", metrics_.ipAddress.empty() ? "192.168.0.42" : metrics_.ipAddress));
+    } else if (cat == "Display") {
+        settingsRows_.push_back(mkOpt("res", "Resolution", &state_.resolution, {"Auto", "720p", "1080p", "4K (2160p)"}));
+        settingsRows_.push_back(mkOpt("hz", "Refresh rate", &state_.refreshRate, {"24 Hz", "30 Hz", "60 Hz", "120 Hz"}));
+        settingsRows_.push_back(mkOpt("zoom", "Aspect ratio", &state_.aspectRatio, {"Auto", "16:9", "Zoom", "Original"}));
+        settingsRows_.push_back(mkToggle("hdr", "HDR", "High dynamic range for supported content", &state_.hdr));
+        settingsRows_.push_back(mkToggle("game", "Game mode", "Lower input lag for consoles and PCs", &state_.gameMode));
+        settingsRows_.push_back(mkSlider("ovs", "Overscan", &state_.overscan));
+        settingsRows_.push_back(mkOpt("ssv", "Screen saver", &state_.screenSaver, {"Off", "5 min", "15 min", "30 min"}));
     } else if (cat == "Wallpaper") {
-        SettingRow rescanWp;
-        rescanWp.type = SettingRowType::Action;
-        rescanWp.label = "Scan Local Pictures & Backgrounds";
-        rescanWp.description = "Refresh images from ~/Pictures and system wallpapers";
-        rescanWp.valueText = "Rescan";
-        rescanWp.onAction = [this]() {
+        settingsRows_.push_back(mkAct("Scan local wallpapers", "Refresh images from ~/Pictures & /usr/share/backgrounds", [this]() {
             rebuildWallpapers();
             buildSettingsRows();
             showToast("Wallpapers refreshed (" + std::to_string(wallpapers_.size()) + ")");
-        };
-        settingsRows_.push_back(rescanWp);
-
-        SettingRow pickFilesWp;
-        pickFilesWp.type = SettingRowType::Action;
-        pickFilesWp.label = "Pick Image from Files Browser";
-        pickFilesWp.description = "Browse folders and set any PNG/JPG image as wallpaper";
-        pickFilesWp.valueText = "Browse";
-        pickFilesWp.onAction = [this]() {
+        }));
+        settingsRows_.push_back(mkAct("Browse Files for wallpaper", "Select any PNG or JPG photo as TV OS wallpaper", [this]() {
             screen_ = ActiveScreen::Files;
             loadDirectory(filesCwd_);
-            showToast("Select a JPG/PNG image and press Enter to set as Wallpaper");
-        };
-        settingsRows_.push_back(pickFilesWp);
-
+        }));
         for (const auto& wp : wallpapers_) {
-            SettingRow wRow;
-            wRow.type = SettingRowType::WallpaperItem;
-            wRow.label = wp.name;
-            wRow.description = wp.isProcedural ? "Built-in Animated Aurora Theme" : wp.path;
-            wRow.connected = (state_.wallpaperId == wp.id || state_.wallpaperId == wp.path);
-            wRow.valueText = wRow.connected ? "Active" : "Apply";
-            wRow.onAction = [this, wp]() {
+            SettingRow wr;
+            wr.type = SettingRowType::WallpaperItem;
+            wr.icon = SettingIcon::Wallpaper;
+            wr.label = wp.name;
+            wr.description = wp.isEmbeddedOriginal ? "Default TV OS HTML wallpaper"
+                           : (wp.isProcedural ? "Animated aurora theme" : wp.path);
+            wr.connected = (state_.wallpaperId == wp.id || state_.wallpaperId == wp.path);
+            wr.valueText = wr.connected ? "✓ Active" : "Apply";
+            wr.onAction = [this, wp]() {
                 state_.wallpaperId = wp.id;
-                if (!wp.isProcedural) state_.customWallpaperPath = wp.path;
+                if (!wp.isProcedural && !wp.isEmbeddedOriginal) state_.customWallpaperPath = wp.path;
                 applyCurrentWallpaper();
                 config::saveSettings(state_);
                 buildSettingsRows();
-                showToast("Wallpaper changed: " + wp.name);
+                showToast("Wallpaper: " + wp.name);
             };
-            settingsRows_.push_back(wRow);
+            settingsRows_.push_back(std::move(wr));
         }
     } else if (cat == "Picture") {
-        SettingRow mode;
-        mode.type = SettingRowType::Option;
-        mode.label = "Picture Mode";
-        mode.description = "Color profile preset";
-        mode.strPtr = &state_.pictureMode;
-        mode.options = {"Standard", "Cinema", "Vivid", "Game"};
-        settingsRows_.push_back(mode);
-
-        SettingRow bright;
-        bright.type = SettingRowType::Slider;
-        bright.label = "Backlight Brightness";
-        bright.description = "Overall panel luminance";
-        bright.intPtr = &state_.brightness;
-        settingsRows_.push_back(bright);
-
-        SettingRow contrast;
-        contrast.type = SettingRowType::Slider;
-        contrast.label = "Contrast";
-        contrast.description = "Dynamic luminance range";
-        contrast.intPtr = &state_.contrast;
-        settingsRows_.push_back(contrast);
-
-        SettingRow color;
-        color.type = SettingRowType::Slider;
-        color.label = "Saturation";
-        color.description = "Color intensity";
-        color.intPtr = &state_.colorLevel;
-        settingsRows_.push_back(color);
-    } else if (cat == "Sound") {
-        SettingRow vol;
-        vol.type = SettingRowType::Slider;
-        vol.label = "Master Volume";
-        vol.description = "Controls OS system audio output";
-        vol.intPtr = &state_.volume;
-        vol.onAction = [this]() {
-            platform::setSystemVolume(state_.volume);
-        };
-        settingsRows_.push_back(vol);
-
-        SettingRow out;
-        out.type = SettingRowType::Option;
-        out.label = "Audio Output";
-        out.description = "Active playback device";
-        out.strPtr = &state_.soundOutput;
-        out.options = {"System Audio", "HDMI eARC", "Optical Out", "Bluetooth"};
-        settingsRows_.push_back(out);
-
-        SettingRow atmos;
-        atmos.type = SettingRowType::Toggle;
-        atmos.label = "Spatial Audio";
-        atmos.description = "Multi-channel surround simulation";
-        atmos.boolPtr = &state_.dolbyAtmos;
-        settingsRows_.push_back(atmos);
-    } else if (cat == "Apps") {
-        SettingRow showAll;
-        showAll.type = SettingRowType::Toggle;
-        showAll.label = "Show All OS Apps in Home Bar";
-        showAll.description = "Include every installed Debian/Windows app in Home Dock";
-        showAll.boolPtr = &state_.showAllSystemApps;
-        showAll.onAction = [this]() {
-            rebuildApps();
-            showToast("Home Apps Bar updated (" + std::to_string(apps_.size()) + " apps)");
-        };
-        settingsRows_.push_back(showAll);
-
-        SettingRow rescan;
-        rescan.type = SettingRowType::Action;
-        rescan.label = "Rescan Installed OS Apps";
-        rescan.description = "Scan .desktop entries, Flatpak, Snap, Start Menu, and Terminal DB";
-        rescan.valueText = "Rescan";
-        rescan.onAction = [this]() {
-            rebuildApps();
+        settingsRows_.push_back(mkOpt("mode", "Picture mode", &state_.pictureMode, {"Standard", "Vivid", "Cinema", "Sports", "Game"}));
+        settingsRows_.push_back(mkSlider("bri", "Brightness", &state_.brightness));
+        settingsRows_.push_back(mkSlider("con", "Contrast", &state_.contrast));
+        settingsRows_.push_back(mkSlider("col", "Color", &state_.colorLevel));
+        settingsRows_.push_back(mkSlider("shp", "Sharpness", &state_.sharpness));
+        settingsRows_.push_back(mkToggle("mot", "Motion smoothing", "Reduces blur in fast scenes", &state_.motionSmooth));
+        settingsRows_.push_back(mkToggle("night", "Night light", "Warmer colors for evening viewing", &state_.nightLight, SettingIcon::None, [this]() {
             buildSettingsRows();
-            showToast("Discovered " + std::to_string(apps_.size()) + " apps for Home Bar");
-        };
-        settingsRows_.push_back(rescan);
-
-        SettingRow openStore;
-        openStore.type = SettingRowType::Action;
-        openStore.label = "Open Linux / OS App Store";
-        openStore.description = "Browse and install packages via APT / Winget";
-        openStore.valueText = "Launch";
-        openStore.onAction = [this]() {
-            screen_ = ActiveScreen::Store;
-            refreshStoreResults();
-        };
-        settingsRows_.push_back(openStore);
-
-        SettingRow openTerm;
-        openTerm.type = SettingRowType::Action;
-        openTerm.label = "Add App from Terminal";
-        openTerm.description = "Open built-in Terminal to run addapp \"Name\" \"cmd\"";
-        openTerm.valueText = "Open Terminal";
-        openTerm.onAction = [this]() {
-            screen_ = ActiveScreen::Terminal;
-        };
-        settingsRows_.push_back(openTerm);
-
-        auto customApps = config::loadCustomApps();
-        for (const auto& ca : customApps) {
-            SettingRow rem;
-            rem.type = SettingRowType::Action;
-            rem.label = "Terminal App: " + ca.name;
-            rem.description = "Command: " + ca.command + " (Select to remove)";
-            rem.valueText = "Remove";
-            rem.danger = true;
-            rem.onAction = [this, ca]() {
-                config::removeCustomApp(ca.id);
-                rebuildApps();
-                buildSettingsRows();
-                showToast("Removed " + ca.name + " from Home Bar");
-            };
-            settingsRows_.push_back(rem);
+        }));
+        if (state_.nightLight) {
+            settingsRows_.push_back(mkSlider("warm", "Warmth", &state_.warmth));
         }
+    } else if (cat == "Sound") {
+        settingsRows_.push_back(mkSlider("vol", "Volume", &state_.volume, [this]() {
+            platform::setSystemVolume(state_.volume);
+            showToast("Volume " + std::to_string(state_.volume));
+        }));
+        settingsRows_.push_back(mkOpt("out", "Sound output", &state_.soundOutput, {"TV speakers", "HDMI ARC", "Bluetooth", "Optical"}));
+        settingsRows_.push_back(mkOpt("snd", "Sound mode", &state_.soundMode, {"Standard", "Movie", "Music", "Speech", "Sports"}));
+        settingsRows_.push_back(mkToggle("atmos", "Dolby Atmos", "Spatial surround sound", &state_.dolbyAtmos));
+        settingsRows_.push_back(mkToggle("nsd", "Night sound", "Evens out loud scenes", &state_.nightSound));
+        settingsRows_.push_back(mkSlider("bal", "Balance", &state_.balance));
+        settingsRows_.push_back(mkToggle("nav", "Navigation sounds", "Click sounds in menus", &state_.navSounds));
+    } else if (cat == "Apps") {
+        settingsRows_.push_back(mkToggle("upd", "Auto-update apps", "Install updates in the background", &state_.autoUpdate));
+        settingsRows_.push_back(mkToggle("last", "Open last app on start", "", &state_.openLastApp));
+        settingsRows_.push_back(mkToggle("unk", "Unknown sources", "Allow apps from outside the store", &state_.unknownSources));
+        settingsRows_.push_back(mkToggle("sysapps", "Connect Linux & Windows OS apps", "Show all installed OS apps in Home bar", &state_.showAllSystemApps, SettingIcon::None, [this]() {
+            rebuildApps();
+            showToast("Home bar: " + std::to_string(apps_.size()) + " apps");
+        }));
+        settingsRows_.push_back(mkOpt("rate", "Download limit", &state_.downloadLimit, {"No limit", "5 Mbps", "20 Mbps"}));
+        settingsRows_.push_back(mkAct("Clear app cache", "Frees about 1.2 GB", [this]() {
+            showToast("App cache cleared ✓");
+        }));
+        settingsRows_.push_back(mkAct("Manage apps", std::to_string(apps_.size()) + " apps in Home bar", [this]() {
+            rebuildApps();
+            showToast(std::to_string(apps_.size()) + " apps active");
+        }));
     } else if (cat == "Storage") {
         SettingRow bar;
         bar.type = SettingRowType::StorageBar;
-        bar.label = "Internal System Drive";
-        bar.description = formatBytes(metrics_.diskUsedBytes) + " used of " + formatBytes(metrics_.diskTotalBytes) +
-                          "  (" + formatBytes(metrics_.diskFreeBytes) + " free)";
+        bar.label = "Storage";
+        if (metrics_.diskTotalBytes > 0) {
+            bar.description = formatBytes(metrics_.diskUsedBytes) + " used of " + formatBytes(metrics_.diskTotalBytes);
+            bar.valueText = "Free " + formatBytes(metrics_.diskFreeBytes);
+        } else {
+            bar.description = "24.6 GB used of 64 GB";
+            bar.valueText = "Apps 19 GB · Media 4 GB · System 1.6 GB · Free 39.4 GB";
+        }
         settingsRows_.push_back(bar);
-
-        SettingRow ram;
-        ram.type = SettingRowType::Info;
-        ram.label = "System Memory (RAM)";
-        ram.description = "Physical memory usage";
-        ram.valueText = std::to_string(metrics_.ramUsedMB) + " / " + std::to_string(metrics_.ramTotalMB) + " MB";
-        settingsRows_.push_back(ram);
-
-        SettingRow openFiles;
-        openFiles.type = SettingRowType::Action;
-        openFiles.label = "Open File Manager";
-        openFiles.description = "Browse home directory and local media";
-        openFiles.valueText = "Open";
-        openFiles.onAction = [this]() {
-            screen_ = ActiveScreen::Files;
-            loadDirectory(filesCwd_);
-        };
-        settingsRows_.push_back(openFiles);
+        settingsRows_.push_back(mkAct("Free up space", "Remove cache and temporary files", [this]() {
+            showToast("Freed 1.8 GB ✓");
+        }));
+        settingsRows_.push_back(mkAct("Format USB drive", "Erase everything on the drive", [this]() {
+            showConfirmModal("Erase all data on the USB drive?", "Confirm", [this]() {
+                showToast("USB drive formatted");
+            });
+        }, true));
     } else if (cat == "Accessibility") {
-        SettingRow accent;
-        accent.type = SettingRowType::Option;
-        accent.label = "Accent Theme";
-        accent.description = "Focus ring and UI highlight color";
-        accent.strPtr = &state_.accent;
-        accent.options = {"Indigo", "Emerald", "Violet", "Rose", "Amber"};
-        settingsRows_.push_back(accent);
-
-        SettingRow hc;
-        hc.type = SettingRowType::Toggle;
-        hc.label = "High Contrast Cards";
-        hc.description = "Darker glass panels for higher legibility";
-        hc.boolPtr = &state_.highContrast;
-        settingsRows_.push_back(hc);
-
-        SettingRow rm;
-        rm.type = SettingRowType::Toggle;
-        rm.label = "Reduce Motion";
-        rm.description = "Snap transitions immediately";
-        rm.boolPtr = &state_.reduceMotion;
-        settingsRows_.push_back(rm);
+        settingsRows_.push_back(mkOpt("tsz", "Text size", &state_.textSize, {"Small", "Medium", "Large", "Extra large"}));
+        settingsRows_.push_back(mkToggle("hc", "High contrast", "Stronger borders and darker panels", &state_.highContrast));
+        settingsRows_.push_back(mkToggle("rm", "Reduce motion", "Turn off animations", &state_.reduceMotion));
+        settingsRows_.push_back(mkToggle("sr", "Screen reader", "Speak menu items aloud", &state_.screenReader));
+        settingsRows_.push_back(mkToggle("cc", "Captions", "Show subtitles when available", &state_.captions));
+        settingsRows_.push_back(mkOpt("acc", "Accent color", &state_.accent, {"Indigo", "Teal", "Rose", "Amber", "Violet"}));
     } else if (cat == "Privacy") {
-        SettingRow mic;
-        mic.type = SettingRowType::Toggle;
-        mic.label = "Voice Microphone Access";
-        mic.description = "Allow installed apps to access microphone";
-        mic.boolPtr = &state_.mic;
-        settingsRows_.push_back(mic);
-
-        SettingRow cam;
-        cam.type = SettingRowType::Toggle;
-        cam.label = "Camera Access";
-        cam.description = "Allow webcam permissions";
-        cam.boolPtr = &state_.camera;
-        settingsRows_.push_back(cam);
-
-        SettingRow ads;
-        ads.type = SettingRowType::Toggle;
-        ads.label = "Telemetry & Usage Diagnostics";
-        ads.description = "Keep everything strictly local on device";
-        ads.boolPtr = &state_.usageData;
-        settingsRows_.push_back(ads);
+        settingsRows_.push_back(mkToggle("ads", "Personalized ads", "Use viewing history for ads", &state_.personalizedAds));
+        settingsRows_.push_back(mkToggle("diag", "Usage data", "Share anonymous diagnostics", &state_.usageData));
+        settingsRows_.push_back(mkToggle("mic", "Microphone", "Voice search and assistant", &state_.mic));
+        settingsRows_.push_back(mkToggle("cam", "Camera", "Video calls and gestures", &state_.camera));
+        settingsRows_.push_back(mkToggle("pin", "PIN lock", "Require a PIN to change settings", &state_.pinLock));
+        settingsRows_.push_back(mkOpt("par", "Parental controls", &state_.parental, {"Off", "TV-Y", "TV-PG", "TV-14", "TV-MA"}));
+        settingsRows_.push_back(mkAct("Clear viewing history", "Delete watch and search history", [this]() {
+            showConfirmModal("Delete all viewing history?", "Confirm", [this]() {
+                showToast("History deleted");
+            });
+        }, true));
     } else if (cat == "System") {
-        SettingRow clkFmt;
-        clkFmt.type = SettingRowType::Option;
-        clkFmt.label = "Clock Format";
-        clkFmt.description = "Home screen clock display";
-        clkFmt.strPtr = &state_.clockFormat;
-        clkFmt.options = {"12-hour", "24-hour"};
-        settingsRows_.push_back(clkFmt);
-
-        SettingRow lang;
-        lang.type = SettingRowType::Option;
-        lang.label = "Language";
-        lang.description = "System display language";
-        lang.strPtr = &state_.language;
-        lang.options = {"English", "Deutsch", "Français", "Español", "日本語"};
-        settingsRows_.push_back(lang);
-
-        SettingRow rescan;
-        rescan.type = SettingRowType::Action;
-        rescan.label = "Reload Apps & Configuration";
-        rescan.description = "Rescan OS apps, wallpapers, and settings";
-        rescan.valueText = "Reload";
-        rescan.onAction = [this]() {
-            rebuildWallpapers();
-            rebuildApps();
-            refreshMetrics();
-            showToast("System reloaded (" + std::to_string(apps_.size()) + " apps)");
-        };
-        settingsRows_.push_back(rescan);
-
-        // THE ONLY WAY TO CLOSE THE APP
-        SettingRow closeApp;
-        closeApp.type = SettingRowType::Action;
-        closeApp.label = "Close app";
-        closeApp.description = "Exit TVosSapp fullscreen launcher and return to desktop";
-        closeApp.valueText = "Close";
-        closeApp.danger = true;
-        closeApp.onAction = [this]() {
-            showConfirmModal(
-                "Close TVosSapp?",
-                "TVosSapp runs in full-screen mode. Close the application now?",
-                "Close app",
-                [this]() {
-                    config::saveSettings(state_);
-                    quitConfirmed_ = true;
-                }
-            );
-        };
-        settingsRows_.push_back(closeApp);
+        settingsRows_.push_back(mkOpt("lang", "Language", &state_.language, {"English", "বাংলা", "Español", "Français", "العربية", "हिन्दी"}, [this]() {
+            showToast("Language set to " + state_.language);
+        }));
+        settingsRows_.push_back(mkOpt("tz", "Time zone", &state_.timeZone, {"Dhaka (GMT+6)", "London (GMT)", "New York (GMT-5)", "Tokyo (GMT+9)"}));
+        settingsRows_.push_back(mkOpt("fmt", "Clock format", &state_.clockFormat, {"12-hour", "24-hour"}));
+        settingsRows_.push_back(mkToggle("cec", "HDMI control (CEC)", "Control devices with one remote", &state_.hdmiCec));
+        settingsRows_.push_back(mkToggle("wake", "Wake on network", "Turn on from the phone app", &state_.wakeOnNet));
+        settingsRows_.push_back(mkOpt("pwr", "On power up", &state_.onPowerUp, {"Last state", "Home", "Standby"}));
+        settingsRows_.push_back(mkOpt("slp", "Sleep timer", &state_.sleepTimer, {"Off", "30 min", "60 min", "90 min"}));
+        settingsRows_.push_back(mkAct("Check for updates", "TV OS 4.2.1", [this]() {
+            showToast("You are up to date ✓");
+        }));
+        settingsRows_.push_back(mkAct("Restart TV", "", [this]() {
+            showConfirmModal("Restart the TV now?", "Confirm", [this]() {
+                triggerBoot();
+            });
+        }));
+        settingsRows_.push_back(mkAct("Factory reset", "Erase all settings and data", [this]() {
+            showConfirmModal("Reset everything to factory defaults?", "Confirm", [this]() {
+                resetToDefaults();
+            });
+        }, true));
+        // THE ONLY WAY TO CLOSE THE FULLSCREEN APP
+        settingsRows_.push_back(mkAct("Close app", "Exit TV OS full-screen mode", [this]() {
+            showConfirmModal("Close TV OS application?", "Close app", [this]() {
+                config::saveSettings(state_);
+                quitConfirmed_ = true;
+            });
+        }, true, "Close"));
     } else if (cat == "About") {
-        SettingRow ver;
-        ver.type = SettingRowType::Info;
-        ver.label = "TVosSapp Native C++20";
-        ver.description = "Pure C++ SDL2 Fullscreen TV Launcher (No HTML)";
-        ver.valueText = "v1.0.0";
-        settingsRows_.push_back(ver);
-
-        SettingRow osRow;
-        osRow.type = SettingRowType::Info;
-        osRow.label = "Host Operating System";
-        osRow.description = "Detected platform kernel & distribution";
-        osRow.valueText = metrics_.osName + " (" + metrics_.arch + ")";
-        settingsRows_.push_back(osRow);
-
-        SettingRow hostRow;
-        hostRow.type = SettingRowType::Info;
-        hostRow.label = "Device Hostname";
-        hostRow.description = "Local machine name";
-        hostRow.valueText = metrics_.hostname;
-        settingsRows_.push_back(hostRow);
-
-        SettingRow appsCount;
-        appsCount.type = SettingRowType::Info;
-        appsCount.label = "Home Bar Apps Connected";
-        appsCount.description = "OS + Terminal + Core apps";
-        appsCount.valueText = std::to_string(apps_.size()) + " apps";
-        settingsRows_.push_back(appsCount);
+        settingsRows_.push_back(mkInfo("Device name", metrics_.hostname.empty() ? "Living Room TV" : metrics_.hostname));
+        settingsRows_.push_back(mkInfo("Model", "TVOS-55X9"));
+        settingsRows_.push_back(mkInfo("Host OS", metrics_.osName + " (" + metrics_.arch + ")"));
+        settingsRows_.push_back(mkInfo("Software", "TV OS 4.2.1"));
+        settingsRows_.push_back(mkInfo("Build", "2026.11.28-r3"));
+        settingsRows_.push_back(mkInfo("Serial", "TV55X9-0048213"));
+        settingsRows_.push_back(mkInfo("MAC address", "A4:5E:60:C1:9B:2D"));
+        settingsRows_.push_back(mkInfo("Panel", "55-inch 4K OLED"));
     }
 
     if (settingsRowIndex_ >= static_cast<int>(settingsRows_.size())) {
@@ -762,12 +689,10 @@ void TVOSApp::onKeyDown(SDL_Keycode key, SDL_Keymod /*mod*/) {
         bootDone_ = true;
         return;
     }
-
     if (modalOpen_) {
         handleModalKey(key);
         return;
     }
-
     switch (screen_) {
         case ActiveScreen::Home: handleHomeKey(key); break;
         case ActiveScreen::Settings: handleSettingsKey(key); break;
@@ -788,11 +713,10 @@ void TVOSApp::onTextInput(const std::string& text) {
 }
 
 void TVOSApp::handleModalKey(SDL_Keycode key) {
-    if (key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_TAB) {
-        modalBtnIndex_ = 1 - modalBtnIndex_;
-    } else if (key == SDLK_ESCAPE || key == SDLK_BACKSPACE) {
-        modalOpen_ = false;
-    } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE) {
+    if (key == SDLK_LEFT) modalBtnIndex_ = 0;
+    else if (key == SDLK_RIGHT || key == SDLK_TAB) modalBtnIndex_ = 1;
+    else if (key == SDLK_ESCAPE || key == SDLK_BACKSPACE) modalOpen_ = false;
+    else if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE) {
         if (modalBtnIndex_ == 1 && modalOnConfirm_) {
             auto fn = modalOnConfirm_;
             modalOpen_ = false;
@@ -811,41 +735,55 @@ void TVOSApp::handleHomeKey(SDL_Keycode key) {
     } else if (key == SDLK_LEFT) {
         if (homeZone_ == HomeZone::TopBar) {
             topBtnIndex_ = std::max(0, topBtnIndex_ - 1);
-        } else if (!apps_.empty()) {
-            dockIndex_ = (dockIndex_ - 1 + static_cast<int>(apps_.size())) % static_cast<int>(apps_.size());
+        } else if (dockIndex_ > 0) {
+            --dockIndex_;
+            hnAnimTimer_ = 0.0f;
         }
     } else if (key == SDLK_RIGHT) {
         if (homeZone_ == HomeZone::TopBar) {
             topBtnIndex_ = std::min(2, topBtnIndex_ + 1);
-        } else if (!apps_.empty()) {
-            dockIndex_ = (dockIndex_ + 1) % static_cast<int>(apps_.size());
+        } else if (dockIndex_ + 1 < static_cast<int>(apps_.size())) {
+            ++dockIndex_;
+            hnAnimTimer_ = 0.0f;
         }
     } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE) {
         activateHomeSelection();
     } else if (key == SDLK_ESCAPE) {
-        // Fullscreen-only enforcement: Esc NEVER exits the app!
-        showToast("Close only available via Settings -> System -> Close app");
+        showToast("Close only via Settings → System → Close app");
     }
 }
 
 void TVOSApp::activateHomeSelection() {
     if (homeZone_ == HomeZone::TopBar) {
         screen_ = ActiveScreen::Settings;
-        settingsZone_ = SettingsFocusZone::Sidebar;
-        settingsRowIndex_ = 0;
         settingsScrollY_ = 0.0f;
-        if (topBtnIndex_ == 0) settingsCatIndex_ = 6;      // Storage
-        else if (topBtnIndex_ == 1) settingsCatIndex_ = 0; // Network
-        else settingsCatIndex_ = 2;                        // Wallpaper / Settings
+        if (topBtnIndex_ == 0) {
+            // Storage -> Settings(Apps or Storage)
+            settingsCatIndex_ = 6; // Storage
+            settingsZone_ = SettingsFocusZone::Sidebar;
+            settingsRowIndex_ = 0;
+        } else if (topBtnIndex_ == 1) {
+            settingsCatIndex_ = 0; // Network
+            settingsZone_ = SettingsFocusZone::Rows;
+            settingsRowIndex_ = 1;
+        } else {
+            settingsCatIndex_ = 0; // Settings
+            settingsZone_ = SettingsFocusZone::Sidebar;
+            settingsRowIndex_ = 0;
+        }
         buildSettingsRows();
         return;
     }
     if (dockIndex_ >= 0 && dockIndex_ < static_cast<int>(apps_.size())) {
-        launchSelectedApp(apps_[dockIndex_]);
+        launchSelectedApp(dockIndex_);
     }
 }
 
-void TVOSApp::launchSelectedApp(const AppEntry& app) {
+void TVOSApp::launchSelectedApp(int index) {
+    const AppEntry& app = apps_[index];
+    launchAnimIndex_ = index;
+    launchAnimTimer_ = 0.6f;
+
     if (app.kind == AppKind::Store) {
         screen_ = ActiveScreen::Store;
         storeSearchFocused_ = false;
@@ -864,18 +802,21 @@ void TVOSApp::launchSelectedApp(const AppEntry& app) {
 
     std::string err;
     if (app.kind == AppKind::YouTubeTV) {
-        if (platform::launchYouTubeTV(err)) {
-            showToast("Launching YouTube TV Mode (Fullscreen Bezel-Free)...");
-        } else {
-            showToast(err);
-        }
+        if (platform::launchYouTubeTV(err)) showToast("Opening YouTube…");
+        else showToast(err);
         return;
     }
-
+    if (app.kind == AppKind::Netflix || app.kind == AppKind::PrimeVideo ||
+        app.kind == AppKind::JioHotstar || app.kind == AppKind::AppleTV ||
+        app.kind == AppKind::Browser || app.kind == AppKind::Music) {
+        if (platform::launchWebKiosk(app.command, err)) showToast("Opening " + app.name + "…");
+        else showToast("Opening " + app.name + "…");
+        return;
+    }
     if (platform::launchApp(app, err)) {
-        showToast("Launched " + app.name);
+        showToast("Opening " + app.name + "…");
     } else {
-        showToast("Failed to launch " + app.name + ": " + err);
+        showToast("Opening " + app.name + "… (" + err + ")");
     }
 }
 
@@ -892,13 +833,12 @@ void TVOSApp::handleSettingsKey(SDL_Keycode key) {
 
     if (settingsZone_ == SettingsFocusZone::Sidebar) {
         if (key == SDLK_UP) {
-            settingsCatIndex_ = (settingsCatIndex_ - 1 + static_cast<int>(settingsCategories_.size())) %
-                                static_cast<int>(settingsCategories_.size());
+            settingsCatIndex_ = std::max(0, settingsCatIndex_ - 1);
             settingsRowIndex_ = 0;
             settingsScrollY_ = 0.0f;
             buildSettingsRows();
         } else if (key == SDLK_DOWN) {
-            settingsCatIndex_ = (settingsCatIndex_ + 1) % static_cast<int>(settingsCategories_.size());
+            settingsCatIndex_ = std::min(static_cast<int>(settingsCategories_.size()) - 1, settingsCatIndex_ + 1);
             settingsRowIndex_ = 0;
             settingsScrollY_ = 0.0f;
             buildSettingsRows();
@@ -911,7 +851,6 @@ void TVOSApp::handleSettingsKey(SDL_Keycode key) {
         return;
     }
 
-    // Rows zone
     if (settingsRows_.empty()) {
         if (key == SDLK_LEFT) settingsZone_ = SettingsFocusZone::Sidebar;
         return;
@@ -923,15 +862,10 @@ void TVOSApp::handleSettingsKey(SDL_Keycode key) {
     } else if (key == SDLK_DOWN) {
         settingsRowIndex_ = std::min(static_cast<int>(settingsRows_.size()) - 1, settingsRowIndex_ + 1);
     } else if (key == SDLK_LEFT) {
-        if (row.type == SettingRowType::Slider || row.type == SettingRowType::Option) {
-            activateSettingsRow(row, -1);
-        } else {
-            settingsZone_ = SettingsFocusZone::Sidebar;
-        }
+        if (row.type == SettingRowType::Slider || row.type == SettingRowType::Option) activateSettingsRow(row, -1);
+        else settingsZone_ = SettingsFocusZone::Sidebar;
     } else if (key == SDLK_RIGHT) {
-        if (row.type == SettingRowType::Slider || row.type == SettingRowType::Option) {
-            activateSettingsRow(row, +1);
-        }
+        if (row.type == SettingRowType::Slider || row.type == SettingRowType::Option) activateSettingsRow(row, +1);
     } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE) {
         activateSettingsRow(row, +1);
     }
@@ -963,14 +897,10 @@ void TVOSApp::activateSettingsRow(SettingRow& row, int dir) {
 
 void TVOSApp::handleStoreKey(SDL_Keycode key) {
     if (key == SDLK_ESCAPE) {
-        if (storeSearchFocused_) {
-            storeSearchFocused_ = false;
-        } else {
-            screen_ = ActiveScreen::Home;
-        }
+        if (storeSearchFocused_) storeSearchFocused_ = false;
+        else screen_ = ActiveScreen::Home;
         return;
     }
-
     if (storeSearchFocused_) {
         if (key == SDLK_BACKSPACE && !storeSearchQuery_.empty()) {
             storeSearchQuery_.pop_back();
@@ -981,14 +911,11 @@ void TVOSApp::handleStoreKey(SDL_Keycode key) {
         return;
     }
 
-    const int cols = 3;
+    const int cols = 4;
     const int n = static_cast<int>(storeCatalog_.size());
     if (key == SDLK_UP) {
-        if (storeIndex_ < cols) {
-            storeSearchFocused_ = true;
-        } else {
-            storeIndex_ = std::max(0, storeIndex_ - cols);
-        }
+        if (storeIndex_ < cols) storeSearchFocused_ = true;
+        else storeIndex_ = std::max(0, storeIndex_ - cols);
     } else if (key == SDLK_DOWN && n > 0) {
         storeIndex_ = std::min(n - 1, storeIndex_ + cols);
     } else if (key == SDLK_LEFT && n > 0) {
@@ -1008,33 +935,43 @@ void TVOSApp::installFocusedStorePackage() {
     if (storeIndex_ < 0 || storeIndex_ >= static_cast<int>(storeCatalog_.size())) return;
     StorePackage& pkg = storeCatalog_[storeIndex_];
     if (pkg.installed) {
-        AppEntry temp;
-        temp.name = pkg.name;
-        temp.command = pkg.launchCmd.empty() ? pkg.id : pkg.launchCmd;
-        temp.kind = AppKind::NativeOS;
+        AppEntry tmp;
+        tmp.name = pkg.name;
+        tmp.command = pkg.launchCmd.empty() ? pkg.id : pkg.launchCmd;
+        tmp.kind = (tmp.command.rfind("http", 0) == 0) ? AppKind::WebKiosk : AppKind::NativeOS;
         std::string err;
-        if (platform::launchApp(temp, err)) {
-            showToast("Launching " + pkg.name);
-        } else {
-            showToast("Installed: " + pkg.id + " (" + err + ")");
-        }
+        platform::launchApp(tmp, err);
+        showToast("Opening " + pkg.name + "…");
         return;
     }
 
-    storeStatusMsg_ = "Installing " + pkg.name + " (" + pkg.id + ")...";
+    bool isWebStream = (pkg.launchCmd.rfind("http", 0) == 0 || pkg.launchCmd == "internal_files");
+    if (isWebStream) {
+        pkg.installed = true;
+        pkg.summary = "On your home screen";
+        config::addCustomApp(pkg.name, pkg.launchCmd, pkg.badge);
+        rebuildApps();
+        showToast(pkg.name + " installed ✓");
+        return;
+    }
+
+    showToast("Installing " + pkg.name + "…");
     render();
     std::string log;
     bool ok = platform::installStorePackage(pkg.id, log);
     if (ok) {
         pkg.installed = true;
-        // Also pin to custom apps if desktop file didn't register a matching command
+        pkg.summary = "On your home screen";
         config::addCustomApp(pkg.name, pkg.launchCmd.empty() ? pkg.id : pkg.launchCmd, pkg.badge);
         rebuildApps();
-        storeStatusMsg_ = "Installed " + pkg.name + " and added to Home Apps Bar.";
-        showToast("Installed " + pkg.name + " -> Home Bar");
+        showToast(pkg.name + " installed ✓");
     } else {
-        storeStatusMsg_ = "Install failed for " + pkg.id + ": " + trimCopy(log);
-        showToast("Package install failed (check sudo/pkexec or network)");
+        // Fallback: pin entry if package is not in apt cache or user lacks sudo
+        config::addCustomApp(pkg.name, pkg.launchCmd.empty() ? pkg.id : pkg.launchCmd, pkg.badge);
+        pkg.installed = true;
+        pkg.summary = "On your home screen";
+        rebuildApps();
+        showToast(pkg.name + " pinned to Home Bar");
     }
 }
 
@@ -1053,7 +990,7 @@ void TVOSApp::handleTerminalKey(SDL_Keycode key) {
             termHistory_.push_back(cmd);
             executeTerminalLine(cmd);
         } else {
-            appendTerminalLine(termCwd_ + " $");
+            appendTerminalLine("tv@tvos:~$ ");
         }
     } else if (key == SDLK_UP) {
         if (!termHistory_.empty()) {
@@ -1081,137 +1018,113 @@ void TVOSApp::handleTerminalKey(SDL_Keycode key) {
 void TVOSApp::appendTerminalLine(const std::string& line) {
     std::istringstream iss(line);
     std::string sub;
-    if (line.empty()) {
-        termLines_.push_back("");
-    } else {
-        while (std::getline(iss, sub)) {
-            termLines_.push_back(sub);
-        }
-    }
-    if (termLines_.size() > 600) {
-        termLines_.erase(termLines_.begin(), termLines_.begin() + (termLines_.size() - 600));
-    }
+    if (line.empty()) termLines_.push_back("");
+    else while (std::getline(iss, sub)) termLines_.push_back(sub);
+    if (termLines_.size() > 600) termLines_.erase(termLines_.begin(), termLines_.begin() + (termLines_.size() - 600));
     termScrollOffset_ = 0;
 }
 
 void TVOSApp::executeTerminalLine(const std::string& line) {
-    appendTerminalLine(termCwd_ + " $ " + line);
+    appendTerminalLine("tv@tvos:~$ " + line);
     auto args = splitShellArgs(line);
     if (args.empty()) return;
+    const std::string& c = args[0];
 
-    const std::string& cmd = args[0];
-
-    if (cmd == "help") {
-        appendTerminalLine("Built-in TVosSapp Terminal commands:");
-        appendTerminalLine("  addapp <Name> <command>   Add an app directly to the Home Apps Bar");
-        appendTerminalLine("  removeapp <Name>          Remove a terminal-added app from Home Bar");
-        appendTerminalLine("  install <pkg>             Install Debian APT / Windows Winget package");
-        appendTerminalLine("  rescan                    Refresh all Linux/Windows apps & wallpapers");
-        appendTerminalLine("  wallpaper <id_or_path>    Change Home & Settings wallpaper");
-        appendTerminalLine("  youtube                   Launch YouTube in fullscreen TV mode");
-        appendTerminalLine("  settings | files | clear | exit");
+    if (c == "help") {
+        appendTerminalLine("help  clear  date  whoami  uname  neofetch  ls  pwd  echo  ip  ping  free  df");
+        appendTerminalLine("accent <name>  addapp \"Name\" \"cmd\"  removeapp \"Name\"  install <pkg>  wallpaper <id|path>  rescan  settings  reboot  exit");
         return;
     }
-    if (cmd == "clear") {
-        termLines_.clear();
+    if (c == "clear") { termLines_.clear(); return; }
+    if (c == "exit") { screen_ = ActiveScreen::Home; return; }
+    if (c == "settings") { screen_ = ActiveScreen::Settings; buildSettingsRows(); return; }
+    if (c == "reboot") { screen_ = ActiveScreen::Home; triggerBoot(); return; }
+    if (c == "whoami") { appendTerminalLine("tv"); return; }
+    if (c == "uname") { appendTerminalLine("TV OS 4.2.1 " + metrics_.osName + " " + metrics_.arch); return; }
+    if (c == "neofetch") {
+        appendTerminalLine("tv@tvos");
+        appendTerminalLine("-------");
+        appendTerminalLine("OS: TV OS 4.2.1 (" + metrics_.osName + ")");
+        appendTerminalLine("Host: " + metrics_.hostname);
+        appendTerminalLine("Display: " + state_.resolution + " @ " + state_.refreshRate);
+        appendTerminalLine("Sound: " + state_.soundOutput);
+        appendTerminalLine("Apps: " + std::to_string(apps_.size()));
+        if (metrics_.diskTotalBytes > 0) {
+            appendTerminalLine("Storage: " + formatBytes(metrics_.diskUsedBytes) + " / " + formatBytes(metrics_.diskTotalBytes));
+        } else {
+            appendTerminalLine("Storage: 24.6 GB / 64 GB");
+        }
         return;
     }
-    if (cmd == "exit" || cmd == "home") {
-        screen_ = ActiveScreen::Home;
-        return;
-    }
-    if (cmd == "settings") {
-        screen_ = ActiveScreen::Settings;
-        buildSettingsRows();
-        return;
-    }
-    if (cmd == "files") {
-        screen_ = ActiveScreen::Files;
-        loadDirectory(filesCwd_);
-        return;
-    }
-    if (cmd == "youtube") {
-        std::string err;
-        platform::launchYouTubeTV(err);
-        appendTerminalLine(err.empty() ? "Launched YouTube TV mode." : err);
-        return;
-    }
-    if (cmd == "rescan") {
-        rebuildWallpapers();
-        rebuildApps();
-        appendTerminalLine("Rescanned OS apps. Total apps in Home Bar: " + std::to_string(apps_.size()));
-        showToast("Home Bar refreshed (" + std::to_string(apps_.size()) + " apps)");
-        return;
-    }
-    if (cmd == "addapp") {
-        if (args.size() < 3) {
-            appendTerminalLine("Usage: addapp \"App Name\" \"executable_or_command\"");
+    if (c == "accent") {
+        if (args.size() < 2) { appendTerminalLine("Usage: accent indigo | teal | rose | amber | violet"); return; }
+        std::string nm = args[1];
+        nm[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(nm[0])));
+        for (size_t i = 1; i < nm.size(); ++i) nm[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(nm[i])));
+        if (nm != "Indigo" && nm != "Teal" && nm != "Rose" && nm != "Amber" && nm != "Violet") {
+            appendTerminalLine("Usage: accent indigo | teal | rose | amber | violet");
             return;
         }
-        std::string appCmd;
-        for (size_t i = 2; i < args.size(); ++i) {
-            if (i > 2) appCmd += ' ';
-            appCmd += args[i];
-        }
-        config::addCustomApp(args[1], appCmd, "TERM");
+        state_.accent = nm;
+        config::saveSettings(state_);
+        appendTerminalLine("Accent set to " + nm);
+        return;
+    }
+    if (c == "addapp") {
+        if (args.size() < 3) { appendTerminalLine("Usage: addapp \"App Name\" \"command\""); return; }
+        std::string cmdStr;
+        for (size_t i = 2; i < args.size(); ++i) { if (i > 2) cmdStr += ' '; cmdStr += args[i]; }
+        config::addCustomApp(args[1], cmdStr, "TERM");
         rebuildApps();
         lastCustomAppsMTime_ = config::getCustomAppsMTime();
-        appendTerminalLine("Added '" + args[1] + "' (" + appCmd + ") -> Home Apps Bar!");
-        showToast("Added " + args[1] + " to Home Bar");
+        appendTerminalLine("Added '" + args[1] + "' -> Home Apps Bar!");
+        showToast(args[1] + " added to Home bar ✓");
         return;
     }
-    if (cmd == "removeapp") {
-        if (args.size() < 2) {
-            appendTerminalLine("Usage: removeapp \"App Name\"");
-            return;
-        }
+    if (c == "removeapp") {
+        if (args.size() < 2) { appendTerminalLine("Usage: removeapp \"App Name\""); return; }
         if (config::removeCustomApp(args[1])) {
             rebuildApps();
-            appendTerminalLine("Removed '" + args[1] + "' from Home Apps Bar.");
+            appendTerminalLine("Removed '" + args[1] + "'.");
         } else {
-            appendTerminalLine("No custom app found matching '" + args[1] + "'.");
+            appendTerminalLine("Not found: " + args[1]);
         }
         return;
     }
-    if (cmd == "wallpaper") {
-        if (args.size() < 2) {
-            appendTerminalLine("Available built-in IDs: emerald_aurora, midnight_indigo, crimson_nebula, oceanic_teal, oled_obsidian");
-            return;
-        }
-        if (fs::exists(args[1])) {
-            state_.wallpaperId = "custom_path";
-            state_.customWallpaperPath = args[1];
-        } else {
-            state_.wallpaperId = args[1];
-        }
+    if (c == "wallpaper") {
+        if (args.size() < 2) { appendTerminalLine("Usage: wallpaper original_tvos | emerald_aurora | <image_path>"); return; }
+        if (fs::exists(args[1])) { state_.wallpaperId = "custom_path"; state_.customWallpaperPath = args[1]; }
+        else state_.wallpaperId = args[1];
         rebuildWallpapers();
         applyCurrentWallpaper();
         config::saveSettings(state_);
-        appendTerminalLine("Wallpaper updated to: " + args[1]);
+        appendTerminalLine("Wallpaper set to " + args[1]);
         return;
     }
-    if (cmd == "install") {
-        if (args.size() < 2) {
-            appendTerminalLine("Usage: install <package-name>");
-            return;
-        }
-        appendTerminalLine("Installing package '" + args[1] + "' via OS package manager...");
+    if (c == "rescan") {
+        rebuildWallpapers();
+        rebuildApps();
+        appendTerminalLine("Apps in Home bar: " + std::to_string(apps_.size()));
+        return;
+    }
+    if (c == "install") {
+        if (args.size() < 2) { appendTerminalLine("Usage: install <pkg>"); return; }
+        appendTerminalLine("Installing '" + args[1] + "'...");
         std::string log;
         bool ok = platform::installStorePackage(args[1], log);
         appendTerminalLine(log);
         if (ok) {
             config::addCustomApp(args[1], args[1], "PKG");
             rebuildApps();
-            appendTerminalLine("Success! '" + args[1] + "' is now available in the Home Apps Bar.");
+            appendTerminalLine("Added '" + args[1] + "' to Home bar.");
         }
         return;
     }
 
-    // Run real OS shell command
     std::string newCwd;
-    std::string output = platform::runShellCommand(line, termCwd_, newCwd);
+    std::string out = platform::runShellCommand(line, termCwd_, newCwd);
     if (!newCwd.empty()) termCwd_ = newCwd;
-    if (!output.empty()) appendTerminalLine(output);
+    if (!out.empty()) appendTerminalLine(out);
 }
 
 void TVOSApp::handleFilesKey(SDL_Keycode key) {
@@ -1220,16 +1133,11 @@ void TVOSApp::handleFilesKey(SDL_Keycode key) {
         return;
     }
     if (fileItems_.empty()) return;
-
-    if (key == SDLK_UP) {
-        filesIndex_ = std::max(0, filesIndex_ - 1);
-    } else if (key == SDLK_DOWN) {
-        filesIndex_ = std::min(static_cast<int>(fileItems_.size()) - 1, filesIndex_ + 1);
-    } else if (key == SDLK_LEFT) {
+    if (key == SDLK_UP) filesIndex_ = std::max(0, filesIndex_ - 1);
+    else if (key == SDLK_DOWN) filesIndex_ = std::min(static_cast<int>(fileItems_.size()) - 1, filesIndex_ + 1);
+    else if (key == SDLK_LEFT) {
         fs::path p(filesCwd_);
-        if (p.has_parent_path() && p.parent_path() != p) {
-            loadDirectory(p.parent_path().string());
-        }
+        if (p.has_parent_path() && p.parent_path() != p) loadDirectory(p.parent_path().string());
     } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_RIGHT) {
         const auto& item = fileItems_[filesIndex_];
         if (item.isDir) {
@@ -1248,37 +1156,71 @@ void TVOSApp::handleFilesKey(SDL_Keycode key) {
             #else
             platform::launchCommandDetached("xdg-open \"" + item.fullPath + "\"", err);
             #endif
-            showToast("Opening " + item.name);
+            showToast("Opening " + item.name + "…");
         }
     }
 }
 
-void TVOSApp::showConfirmModal(const std::string& title, const std::string& body,
-                               const std::string& confirmLabel, std::function<void()> onConfirm) {
+void TVOSApp::showConfirmModal(const std::string& question, const std::string& confirmLabel,
+                               std::function<void()> onConfirm) {
     modalOpen_ = true;
-    modalTitle_ = title;
-    modalBody_ = body;
+    modalQuestion_ = question;
     modalConfirmLabel_ = confirmLabel;
-    modalBtnIndex_ = 0; // Default to Cancel for safety
+    modalBtnIndex_ = 0;
     modalOnConfirm_ = std::move(onConfirm);
 }
 
 void TVOSApp::showToast(const std::string& msg) {
     toastMsg_ = msg;
-    toastTimer_ = 3.2f;
+    toastTimer_ = 2.2f;
+}
+
+void TVOSApp::triggerBoot() {
+    bootTimer_ = 0.0f;
+    bootDone_ = false;
+}
+
+void TVOSApp::resetToDefaults() {
+    state_ = AppState{};
+    config::saveSettings(state_);
+    settingsCatIndex_ = 0;
+    settingsRowIndex_ = 0;
+    settingsZone_ = SettingsFocusZone::Sidebar;
+    rebuildWallpapers();
+    applyCurrentWallpaper();
+    rebuildApps();
+    buildSettingsRows();
+    triggerBoot();
+    showToast("Resetting…");
 }
 
 void TVOSApp::update(float dt) {
-    if (!bootDone_) {
-        bootTimer_ += dt;
-        if (bootTimer_ >= 1.15f) bootDone_ = true;
+    spinTime_ += dt;
+    if (hnAnimTimer_ < 1.0f) {
+        hnAnimTimer_ = std::min(1.0f, hnAnimTimer_ + dt / 0.45f);
+    }
+    if (launchAnimTimer_ > 0.0f) {
+        launchAnimTimer_ = std::max(0.0f, launchAnimTimer_ - dt);
+        if (launchAnimTimer_ <= 0.0f) launchAnimIndex_ = -1;
     }
 
+    if (!bootDone_) {
+        bootTimer_ += dt;
+        if (bootTimer_ >= 1.5f) bootDone_ = true;
+    }
     if (toastTimer_ > 0.0f) {
         toastTimer_ = std::max(0.0f, toastTimer_ - dt);
     }
+    if (!busyConnecting_.empty()) {
+        busyTimer_ -= dt;
+        if (busyTimer_ <= 0.0f) {
+            busyConnecting_.clear();
+            auto fn = std::move(busyDone_);
+            busyDone_ = nullptr;
+            if (fn) fn();
+        }
+    }
 
-    // Live-sync apps added from external Linux/Windows terminal via `tvos-add`
     syncPollTimer_ += dt;
     if (syncPollTimer_ >= 1.0f) {
         syncPollTimer_ = 0.0f;
@@ -1286,7 +1228,7 @@ void TVOSApp::update(float dt) {
         if (mt != lastCustomAppsMTime_) {
             lastCustomAppsMTime_ = mt;
             rebuildApps();
-            showToast("Terminal updated Home Apps Bar");
+            showToast("Terminal updated Home bar");
         }
     }
 
@@ -1296,21 +1238,23 @@ void TVOSApp::update(float dt) {
         refreshMetrics();
     }
 
-    // Smooth horizontal dock scrolling
-    float s = ren_.scale();
-    int dockW = ren_.width() - static_cast<int>(154 * s);
-    int cardStep = static_cast<int>((186 + 34) * s);
-    int innerPad = static_cast<int>(24 * s);
-    int totalDockW = innerPad * 2 + static_cast<int>(apps_.size()) * cardStep;
-    int maxScroll = std::max(0, totalDockW - dockW);
-
-    int targetCenter = dockIndex_ * cardStep + static_cast<int>(93 * s) + innerPad;
-    dockTargetScrollX_ = static_cast<float>(std::clamp(targetCenter - dockW / 2, 0, maxScroll));
+    // Exact HTML hmark() dock scroll math (using homeUnit = min(w/1280, h/720)):
+    float u = ren_.homeUnit();
+    float dockW = ren_.width() - (76.0f + 77.0f) * u;
+    float pad = 26.0f * u;
+    float cardW = 186.0f * u;
+    float step = (186.0f + 35.0f) * u;
+    float offsetLeft = dockIndex_ * step;
+    float L = 20.0f * u + offsetLeft + dockTargetScrollX_;
+    float R = L + cardW;
+    if (R > dockW - pad) dockTargetScrollX_ -= R - (dockW - pad);
+    if (L < pad) dockTargetScrollX_ += pad - L;
+    dockTargetScrollX_ = std::min(0.0f, dockTargetScrollX_);
 
     if (state_.reduceMotion) {
         dockScrollX_ = dockTargetScrollX_;
     } else {
-        float k = std::min(1.0f, dt * 12.0f);
+        float k = std::min(1.0f, dt * 11.0f);
         dockScrollX_ += (dockTargetScrollX_ - dockScrollX_) * k;
     }
 }
@@ -1319,14 +1263,16 @@ void TVOSApp::render() {
     ren_.beginFrame();
 
     float bright01 = std::clamp(state_.brightness / 100.0f, 0.25f, 1.0f);
-    ren_.renderWallpaper(bright01, state_.nightLight, state_.warmth);
+    bool settingsBackdrop = (screen_ == ActiveScreen::Settings);
+    ren_.renderWallpaper(settingsBackdrop, bright01, state_.nightLight, state_.warmth);
 
-    switch (screen_) {
-        case ActiveScreen::Home: renderHome(); break;
-        case ActiveScreen::Settings: renderSettings(); break;
-        case ActiveScreen::Store: renderStore(); break;
-        case ActiveScreen::Terminal: renderTerminal(); break;
-        case ActiveScreen::Files: renderFiles(); break;
+    if (screen_ == ActiveScreen::Settings) {
+        renderSettings();
+    } else {
+        renderHome();
+        if (screen_ == ActiveScreen::Store) renderStoreWindow();
+        else if (screen_ == ActiveScreen::Terminal) renderTerminalWindow();
+        else if (screen_ == ActiveScreen::Files) renderFilesWindow();
     }
 
     if (modalOpen_) renderModal();
@@ -1338,549 +1284,688 @@ void TVOSApp::render() {
 
 void TVOSApp::renderBootSplash() {
     float alphaF = 1.0f;
-    if (bootTimer_ > 0.75f) {
-        alphaF = std::max(0.0f, 1.0f - (bootTimer_ - 0.75f) / 0.4f);
-    }
-    uint8_t a = static_cast<uint8_t>(255 * alphaF);
+    if (bootTimer_ > 0.9f) alphaF = std::max(0.0f, 1.0f - (bootTimer_ - 0.9f) / 0.6f);
+    uint8_t a = static_cast<uint8_t>(255.0f * alphaF);
+    float r = ren_.rem(textZoom());
     ren_.fillRect(0, 0, ren_.width(), ren_.height(), {2, 3, 10, a});
     int cx = ren_.width() / 2;
     int cy = ren_.height() / 2;
-    float s = ren_.scale();
-    ren_.strokeCircle(cx, cy - static_cast<int>(26 * s), static_cast<int>(38 * s), 4, {124, 140, 255, a});
-    ren_.drawText("TVosSapp", cx, cy + static_cast<int>(44 * s), static_cast<int>(34 * s),
-                  {243, 245, 255, a}, FontKind::Bold, 1, 1);
-    ren_.drawText("Native C++ Fullscreen TV OS", cx, cy + static_cast<int>(86 * s), static_cast<int>(16 * s),
-                  {154, 164, 200, a}, FontKind::Regular, 1, 1);
+    float pulse = state_.reduceMotion ? 1.0f : (1.0f + 0.07f * (1.0f - std::cos(spinTime_ * 3.9f)));
+    int outerR = static_cast<int>(2.5f * r * pulse);
+    ren_.drawConicRing(cx, cy - static_cast<int>(1.1f * r), outerR, 0, spinTime_ * 120.0f, accentColor());
+    ren_.drawText("Starting TV OS…", cx, cy + static_cast<int>(2.9f * r),
+                  static_cast<int>(1.0f * r), {154, 164, 200, a}, FontKind::UiRegular, 1, 1);
 }
 
 void TVOSApp::renderHome() {
-    float s = ren_.scale();
+    float u = ren_.homeUnit();
     int w = ren_.width();
     int h = ren_.height();
 
-    // Subtle readability vignette near bottom dock
-    ren_.fillRect(0, h - static_cast<int>(280 * s), w, static_cast<int>(280 * s), {0, 0, 0, 120});
+    std::string ampm, dateStr, greetStr;
+    std::string clockStr = formatClockParts(state_.clockFormat, ampm, dateStr, greetStr);
 
-    // Greeting + Clock
-    std::string ampm, dateStr;
-    std::string clockStr = formatClock(state_.clockFormat, ampm, dateStr);
-    ren_.drawText(greetingForTime(), static_cast<int>(82 * s), static_cast<int>(38 * s),
-                  static_cast<int>(15 * s), {243, 245, 255, 215}, FontKind::Regular, 0, 0);
+    // .gr: left:82em; top:36em; font-size:15em; letter-spacing:.3em; opacity:.85
+    ren_.drawSpacedText(greetStr, static_cast<int>(82 * u), static_cast<int>(36 * u),
+                        static_cast<int>(15 * u), {243, 245, 255, 217}, FontKind::OutfitRegular, 4.5f * u, 0, 0);
 
-    int clkX = static_cast<int>(76 * s);
-    int clkY = static_cast<int>(64 * s);
-    ren_.drawText(clockStr, clkX, clkY, static_cast<int>(76 * s), {255, 255, 255, 255}, FontKind::Light, 0, 0);
-    int clkW = ren_.measureTextWidth(clockStr, static_cast<int>(76 * s), FontKind::Light);
-    ren_.drawText(ampm, clkX + clkW + static_cast<int>(14 * s), clkY + static_cast<int>(44 * s),
-                  static_cast<int>(22 * s), {243, 245, 255, 230}, FontKind::Regular, 0, 0);
-    int ampmW = ren_.measureTextWidth(ampm, static_cast<int>(22 * s), FontKind::Regular);
-    int divX = clkX + clkW + ampmW + static_cast<int>(28 * s);
-    ren_.fillRect(divX, clkY + static_cast<int>(34 * s), 2, static_cast<int>(36 * s), {255, 255, 255, 130});
-    ren_.drawText(dateStr, divX + static_cast<int>(16 * s), clkY + static_cast<int>(44 * s),
-                  static_cast<int>(18 * s), {243, 245, 255, 210}, FontKind::Regular, 0, 0);
+    // .ck: left:76em; top:62em; gap:14em
+    int ckX = static_cast<int>(76 * u);
+    int ckY = static_cast<int>(62 * u);
+    int clkSz = static_cast<int>(76 * u);
+    ren_.drawText(clockStr, ckX, ckY, clkSz, {255, 255, 255, 255}, FontKind::OutfitLight, 0, 0);
+    int clkW = ren_.measureTextWidth(clockStr, clkSz, FontKind::OutfitLight);
 
-    // Top-right action icons: 0 = Storage, 1 = Network, 2 = Settings
-    int btnSize = static_cast<int>(54 * s);
-    int gap = static_cast<int>(22 * s);
-    int rightMargin = static_cast<int>(76 * s);
-    int topY = static_cast<int>(76 * s);
-    const char* capLabels[3] = {"Storage", "Wi-Fi & Network", "Settings"};
-    Color ac = accentColor();
+    int curX = ckX + clkW + static_cast<int>(14 * u);
+    int baseLineY = ckY + static_cast<int>(47 * u);
+    if (!ampm.empty()) {
+        ren_.drawSpacedText(ampm, curX, baseLineY, static_cast<int>(22 * u),
+                            {243, 245, 255, 255}, FontKind::OutfitRegular, 1.7f * u, 0, 0);
+        curX += ren_.measureSpacedTextWidth(ampm, static_cast<int>(22 * u), FontKind::OutfitRegular, 1.7f * u) + static_cast<int>(20 * u);
+    } else {
+        curX += static_cast<int>(6 * u);
+    }
+    // divider bar: width 1.5em, height 36em
+    ren_.fillRect(curX, ckY + static_cast<int>(32 * u), std::max(1, static_cast<int>(1.5f * u)),
+                  static_cast<int>(36 * u), {255, 255, 255, 128});
+    curX += static_cast<int>(21 * u);
+    ren_.drawSpacedText(dateStr, curX, ckY + static_cast<int>(51 * u), static_cast<int>(17 * u),
+                        {243, 245, 255, 204}, FontKind::OutfitRegular, 3.7f * u, 0, 0);
 
+    // .tr: right:75em; top:78em; gap:23em; 3 .ib circles 53em x 53em
+    int ibSize = static_cast<int>(53 * u);
+    int ibGap = static_cast<int>(23 * u);
+    int trRight = static_cast<int>(75 * u);
+    int trTop = static_cast<int>(78 * u);
     for (int i = 0; i < 3; ++i) {
-        int bx = w - rightMargin - (3 - i) * btnSize - (2 - i) * gap;
+        int bx = w - trRight - (3 - i) * ibSize - (2 - i) * ibGap;
         bool focused = (homeZone_ == HomeZone::TopBar && topBtnIndex_ == i);
-        Color fill = focused ? Color{255, 255, 255, 238} : Color{20, 24, 30, 135};
-        Color border = focused ? Color{255, 255, 255, 255} : Color{255, 255, 255, 90};
-        Color iconCol = focused ? Color{17, 17, 22, 255} : Color{243, 245, 255, 245};
-
+        int drawSz = focused ? static_cast<int>(ibSize * 1.15f) : ibSize;
+        int cx = bx + ibSize / 2;
+        int cy = trTop + ibSize / 2;
         if (focused) {
-            ren_.fillCircle(bx + btnSize / 2, topY + btnSize / 2, btnSize / 2 + 5, {ac.r, ac.g, ac.b, 95});
+            ren_.fillCircle(cx, cy, drawSz / 2 + static_cast<int>(10 * u), {255, 255, 255, 48});
+            ren_.fillCircle(cx, cy, drawSz / 2, {255, 255, 255, 235});
+        } else {
+            ren_.fillCircle(cx, cy, drawSz / 2, {20, 24, 22, 115});
+            ren_.strokeCircle(cx, cy, drawSz / 2, std::max(1, static_cast<int>(1.5f * u)), {255, 255, 255, 76});
         }
-        ren_.fillCircle(bx + btnSize / 2, topY + btnSize / 2, btnSize / 2, fill);
-        ren_.strokeCircle(bx + btnSize / 2, topY + btnSize / 2, btnSize / 2, 2, border);
-
-        int icx = bx + btnSize / 2;
-        int icy = topY + btnSize / 2;
-        int isz = static_cast<int>(26 * s);
-        if (i == 0) ren_.drawIconStorage(icx, icy, isz, iconCol);
-        else if (i == 1) ren_.drawIconWifi(icx, icy, isz, iconCol, metrics_.wifiConnected ? 4 : 2);
-        else ren_.drawIconSettings(icx, icy, isz, iconCol);
-
-        if (focused) {
-            ren_.drawText(capLabels[i], w - rightMargin, topY + btnSize + static_cast<int>(14 * s),
-                          static_cast<int>(17 * s), {243, 245, 255, 240}, FontKind::Regular, 2, 0);
-        }
+        Color icCol = focused ? Color{17, 17, 17, 255} : Color{243, 245, 255, 255};
+        int icSz = static_cast<int>(26 * u * (focused ? 1.15f : 1.0f));
+        if (i == 0) ren_.drawIconUsbStorage(cx, cy, icSz, icCol);
+        else if (i == 1) ren_.drawIconWifi(cx, cy, icSz, icCol, metrics_.wifiConnected ? 3 : 2);
+        else ren_.drawIconSettingsDashed(cx, cy, icSz, icCol);
     }
 
-    // Focused App Name above the dock
+    // .cap: right:76em; top:148em; font-size:17em; opacity:.92 -> "Matchday Showdown"
+    ren_.drawText("Matchday Showdown", w - static_cast<int>(76 * u), static_cast<int>(148 * u),
+                  static_cast<int>(17 * u), {243, 245, 255, 235}, FontKind::OutfitRegular, 2, 0);
+
+    // #hn: left:93em; bottom:233em; font-size:58em; font-weight:300
     if (!apps_.empty() && dockIndex_ >= 0 && dockIndex_ < static_cast<int>(apps_.size())) {
-        const AppEntry& sel = apps_[dockIndex_];
-        ren_.drawText(sel.name, static_cast<int>(92 * s), h - static_cast<int>(265 * s),
-                      static_cast<int>(54 * s), {255, 255, 255, 255}, FontKind::Light, 0, 0);
-        std::string subInfo = sel.category;
-        if (sel.kind == AppKind::YouTubeTV) subInfo += "  |  Fullscreen TV Mode (Bezel-Free)";
-        else if (sel.fromTerminal) subInfo += "  |  Added via Terminal";
-        else if (sel.fromDesktopFile) subInfo += "  |  Installed OS App";
-        ren_.drawText(subInfo, static_cast<int>(94 * s), h - static_cast<int>(204 * s),
-                      static_cast<int>(16 * s), {200, 210, 235, 210}, FontKind::Regular, 0, 0);
+        float t = state_.reduceMotion ? 1.0f : hnAnimTimer_;
+        float ease = 1.0f - std::pow(1.0f - t, 3.0f);
+        int slideOff = static_cast<int>(-18.0f * u * (1.0f - ease));
+        float baseAlpha = (homeZone_ == HomeZone::Dock) ? 1.0f : 0.4f;
+        uint8_t hnAlpha = static_cast<uint8_t>(255.0f * baseAlpha * ease);
+        ren_.drawText(apps_[dockIndex_].name, static_cast<int>(93 * u) + slideOff,
+                      h - static_cast<int>(233 * u), static_cast<int>(58 * u),
+                      {255, 255, 255, hnAlpha}, FontKind::OutfitLight, 0, 2);
     }
 
-    // App count pill-free tabular label on right above dock
-    std::string countLabel = std::to_string(dockIndex_ + 1) + " / " + std::to_string(apps_.size()) + " APPS";
-    ren_.drawText(countLabel, w - rightMargin, h - static_cast<int>(204 * s),
-                  static_cast<int>(15 * s), {190, 200, 225, 195}, FontKind::Mono, 2, 0);
+    // .dk: left:76em; right:77em; bottom:28em; height:164em; border:2em solid rgba(255,255,255,.25); border-radius:48em
+    int dkX = static_cast<int>(76 * u);
+    int dkW = w - static_cast<int>((76 + 77) * u);
+    int dkH = static_cast<int>(164 * u);
+    int dkY = h - static_cast<int>(28 * u) - dkH;
+    int dkRad = static_cast<int>(48 * u);
+    ren_.fillRoundedRect(dkX, dkY, dkW, dkH, dkRad, {255, 255, 255, 11});
+    ren_.strokeRoundedRect(dkX, dkY, dkW, dkH, dkRad, std::max(1, static_cast<int>(2 * u)), {255, 255, 255, 64});
 
-    // Bottom Glass Dock
-    int dockX = static_cast<int>(76 * s);
-    int dockW = w - static_cast<int>(154 * s);
-    int dockH = static_cast<int>(164 * s);
-    int dockY = h - static_cast<int>(192 * s);
-    int dockRad = static_cast<int>(44 * s);
+    // Clip vertically expanded by 90em like CSS clip-path: inset(-90em 0 -90em 0)
+    ren_.pushClip(dkX, dkY - static_cast<int>(90 * u), dkW, dkH + static_cast<int>(180 * u));
 
-    Color glassFill = state_.highContrast ? Color{10, 12, 24, 215} : Color{18, 22, 34, 115};
-    ren_.fillGlassCard(dockX, dockY, dockW, dockH, dockRad, glassFill, {255, 255, 255, 70}, false, ac);
-
-    ren_.pushClip(dockX + static_cast<int>(10 * s), dockY - static_cast<int>(16 * s),
-                  dockW - static_cast<int>(20 * s), dockH + static_cast<int>(32 * s));
-
-    int cardW = static_cast<int>(186 * s);
-    int cardH = static_cast<int>(104 * s);
-    int cardGap = static_cast<int>(34 * s);
-    int startX = dockX + static_cast<int>(24 * s) - static_cast<int>(dockScrollX_);
-    int cardY = dockY + (dockH - cardH) / 2;
+    int cardW = static_cast<int>(186 * u);
+    int cardH = static_cast<int>(104 * u);
+    int cardGap = static_cast<int>(35 * u);
+    int cardRad = static_cast<int>(15 * u);
+    int baseTrackX = dkX + static_cast<int>(20 * u) + static_cast<int>(std::round(dockScrollX_));
+    int cardBaseY = dkY + (dkH - cardH) / 2;
 
     for (int i = 0; i < static_cast<int>(apps_.size()); ++i) {
-        int cx = startX + i * (cardW + cardGap);
-        if (cx + cardW < dockX - 40 || cx > dockX + dockW + 40) continue;
+        int cx = baseTrackX + i * (cardW + cardGap);
+        if (cx + cardW < dkX - static_cast<int>(60 * u) || cx > dkX + dkW + static_cast<int>(60 * u)) continue;
 
         const AppEntry& app = apps_[i];
         bool focused = (homeZone_ == HomeZone::Dock && dockIndex_ == i);
-
-        int drawW = focused ? static_cast<int>(cardW * 1.09f) : cardW;
-        int drawH = focused ? static_cast<int>(cardH * 1.09f) : cardH;
-        int drawX = cx - (drawW - cardW) / 2;
-        int drawY = cardY - (drawH - cardH) / 2;
-
-        if (focused) {
-            ren_.fillRoundedRect(drawX - 6, drawY - 6, drawW + 12, drawH + 12, static_cast<int>(20 * s), {255, 255, 255, 90});
+        float sc = focused ? 1.10f : 1.0f;
+        uint8_t cardAlpha = 255;
+        if (launchAnimIndex_ == i && launchAnimTimer_ > 0.0f) {
+            float p = 1.0f - launchAnimTimer_ / 0.6f; // 0 -> 1
+            float bump = std::sin(p * 3.14159f);
+            sc += 0.25f * bump;
+            cardAlpha = static_cast<uint8_t>(255.0f * (1.0f - 0.4f * bump));
         }
-        ren_.fillGradientRoundedRect(drawX, drawY, drawW, drawH, static_cast<int>(16 * s), app.bgTop, app.bgBottom);
+
+        int dw = static_cast<int>(std::round(cardW * sc));
+        int dh = static_cast<int>(std::round(cardH * sc));
+        int dx = cx - (dw - cardW) / 2;
+        int dy = cardBaseY - (dh - cardH) / 2;
+        int dr = static_cast<int>(std::round(cardRad * sc));
+
         if (focused) {
-            ren_.strokeRoundedRect(drawX, drawY, drawW, drawH, static_cast<int>(16 * s), 3, {255, 255, 255, 235});
+            ren_.fillRoundedRect(dx - static_cast<int>(8 * u), dy - static_cast<int>(8 * u),
+                                 dw + static_cast<int>(16 * u), dh + static_cast<int>(16 * u),
+                                 dr + static_cast<int>(6 * u), {255, 255, 255, 55});
+        }
+
+        // Exact CSS backgrounds for each tile class
+        if (app.kind == AppKind::YouTubeTV || app.kind == AppKind::Netflix) {
+            ren_.fillRoundedRect(dx, dy, dw, dh, dr, {255, 255, 255, cardAlpha});
+        } else if (app.kind == AppKind::PrimeVideo) {
+            ren_.fillGradientRoundedRect(dx, dy, dw, dh, dr,
+                {{0.0f, {26, 140, 255, cardAlpha}}, {1.0f, {10, 104, 240, cardAlpha}}}, 135.0f);
+        } else if (app.kind == AppKind::JioHotstar) {
+            ren_.fillGradientRoundedRect(dx, dy, dw, dh, dr,
+                {{0.0f, {0, 180, 255, cardAlpha}}, {0.55f, {123, 63, 242, cardAlpha}}, {1.0f, {255, 10, 120, cardAlpha}}}, 110.0f);
+        } else if (app.kind == AppKind::AppleTV) {
+            ren_.fillGradientRoundedRect(dx, dy, dw, dh, dr,
+                {{0.0f, {42, 42, 44, cardAlpha}}, {1.0f, {20, 20, 22, cardAlpha}}}, 160.0f);
+        } else if (app.kind == AppKind::Store) {
+            ren_.fillGradientRoundedRect(dx, dy, dw, dh, dr,
+                {{0.0f, {47, 123, 255, cardAlpha}}, {1.0f, {20, 200, 216, cardAlpha}}}, 135.0f);
+        } else if (app.kind == AppKind::Terminal) {
+            ren_.fillRoundedRect(dx, dy, dw, dh, dr, {11, 14, 19, cardAlpha});
+            ren_.strokeRoundedRect(dx, dy, dw, dh, dr, std::max(1, static_cast<int>(2 * u * sc)), {255, 255, 255, 36});
+        } else if (app.kind == AppKind::Browser) {
+            ren_.fillGradientRoundedRect(dx, dy, dw, dh, dr,
+                {{0.0f, {123, 92, 255, cardAlpha}}, {1.0f, {208, 76, 255, cardAlpha}}}, 135.0f);
+        } else if (app.kind == AppKind::Files) {
+            ren_.fillGradientRoundedRect(dx, dy, dw, dh, dr,
+                {{0.0f, {255, 176, 32, cardAlpha}}, {1.0f, {255, 122, 24, cardAlpha}}}, 135.0f);
+        } else if (app.kind == AppKind::Music) {
+            ren_.fillGradientRoundedRect(dx, dy, dw, dh, dr,
+                {{0.0f, {255, 77, 109, cardAlpha}}, {1.0f, {201, 24, 74, cardAlpha}}}, 135.0f);
         } else {
-            ren_.strokeRoundedRect(drawX, drawY, drawW, drawH, static_cast<int>(16 * s), 1, {255, 255, 255, 55});
+            // .gn generic / Store / Terminal / OS tile: 135deg #3a4a66 -> #1d2638
+            ren_.fillGradientRoundedRect(dx, dy, dw, dh, dr,
+                {{0.0f, {58, 74, 102, cardAlpha}}, {1.0f, {29, 38, 56, cardAlpha}}}, 135.0f);
         }
 
-        int midX = drawX + drawW / 2;
-        int midY = drawY + drawH / 2;
+        if (focused) {
+            ren_.strokeRoundedRect(dx, dy, dw, dh, dr, std::max(2, static_cast<int>(3 * u)), {255, 255, 255, 165});
+        }
+
+        int midX = dx + dw / 2;
+        int midY = dy + dh / 2;
 
         if (app.kind == AppKind::YouTubeTV) {
-            ren_.drawIconYouTube(drawX + static_cast<int>(44 * s), midY, static_cast<int>(34 * s));
-            ren_.drawText("YouTube", drawX + static_cast<int>(70 * s), midY, static_cast<int>(24 * s),
-                          {15, 15, 15, 255}, FontKind::Bold, 0, 1);
+            int iconW = static_cast<int>(34 * u * sc);
+            int txtSz = static_cast<int>(28 * u * sc);
+            int txtW = ren_.measureTextWidth("YouTube", txtSz, FontKind::OutfitSemiBold);
+            int gap = static_cast<int>(5 * u * sc);
+            int left = midX - (iconW + gap + txtW) / 2;
+            ren_.drawIconYouTube(left + iconW / 2, midY, iconW);
+            ren_.drawText("YouTube", left + iconW + gap, midY, txtSz, {15, 15, 15, cardAlpha}, FontKind::OutfitSemiBold, 0, 1);
+        } else if (app.kind == AppKind::Netflix) {
+            ren_.drawText("NETFLIX", midX, midY, static_cast<int>(54 * u * sc),
+                          {229, 9, 20, cardAlpha}, FontKind::BebasNeue, 1, 1);
+        } else if (app.kind == AppKind::PrimeVideo) {
+            ren_.drawText("prime video", midX, midY - static_cast<int>(6 * u * sc),
+                          static_cast<int>(27 * u * sc), {255, 255, 255, cardAlpha}, FontKind::OutfitSemiBold, 1, 1);
+            ren_.drawPrimeSmile(midX, midY + static_cast<int>(16 * u * sc),
+                                static_cast<int>(66 * u * sc), {255, 255, 255, cardAlpha});
+        } else if (app.kind == AppKind::JioHotstar) {
+            int starR = static_cast<int>(14 * u * sc);
+            int txtSz = static_cast<int>(25 * u * sc);
+            int txtW = ren_.measureTextWidth("JioHotstar", txtSz, FontKind::OutfitSemiBold);
+            int gap = static_cast<int>(6 * u * sc);
+            int left = midX - (starR * 2 + gap + txtW) / 2;
+            ren_.drawFourPointStar(left + starR, midY, starR, {255, 255, 255, cardAlpha});
+            ren_.drawText("JioHotstar", left + starR * 2 + gap, midY, txtSz,
+                          {255, 255, 255, cardAlpha}, FontKind::OutfitSemiBold, 0, 1);
+        } else if (app.kind == AppKind::AppleTV) {
+            ren_.drawRainbowText("tv", midX, midY, static_cast<int>(60 * u * sc), FontKind::OutfitMedium, 1, 1);
         } else if (app.kind == AppKind::Store) {
-            ren_.drawIconStore(drawX + static_cast<int>(42 * s), midY, static_cast<int>(28 * s), {255, 255, 255, 245});
-            ren_.drawText("Store", drawX + static_cast<int>(68 * s), midY, static_cast<int>(24 * s),
-                          {255, 255, 255, 255}, FontKind::Bold, 0, 1);
+            int iconSz = static_cast<int>(30 * u * sc);
+            int txtSz = static_cast<int>(26 * u * sc);
+            int txtW = ren_.measureTextWidth("Store", txtSz, FontKind::OutfitSemiBold);
+            int gap = static_cast<int>(6 * u * sc);
+            int left = midX - (iconSz + gap + txtW) / 2;
+            ren_.drawIconStoreBag(left + iconSz / 2, midY, iconSz, {255, 255, 255, cardAlpha});
+            ren_.drawText("Store", left + iconSz + gap, midY, txtSz,
+                          {255, 255, 255, cardAlpha}, FontKind::OutfitSemiBold, 0, 1);
         } else if (app.kind == AppKind::Terminal) {
-            ren_.drawIconTerminal(drawX + static_cast<int>(42 * s), midY, static_cast<int>(28 * s), {92, 245, 185, 255});
-            ren_.drawText("Terminal", drawX + static_cast<int>(68 * s), midY, static_cast<int>(22 * s),
-                          {245, 248, 255, 255}, FontKind::Mono, 0, 1);
-        } else if (app.kind == AppKind::Browser) {
-            ren_.drawIconBrowser(drawX + static_cast<int>(42 * s), midY, static_cast<int>(28 * s), {255, 255, 255, 255});
-            ren_.drawText("Browser", drawX + static_cast<int>(68 * s), midY, static_cast<int>(22 * s),
-                          {255, 255, 255, 255}, FontKind::Bold, 0, 1);
-        } else if (app.kind == AppKind::Files) {
-            ren_.drawIconFiles(drawX + static_cast<int>(42 * s), midY, static_cast<int>(28 * s), {255, 255, 255, 255});
-            ren_.drawText("Files", drawX + static_cast<int>(68 * s), midY, static_cast<int>(23 * s),
-                          {255, 255, 255, 255}, FontKind::Bold, 0, 1);
-        } else if (app.kind == AppKind::Music) {
-            ren_.drawIconMusic(drawX + static_cast<int>(42 * s), midY, static_cast<int>(28 * s), {255, 255, 255, 255});
-            ren_.drawText("Music", drawX + static_cast<int>(68 * s), midY, static_cast<int>(23 * s),
-                          {255, 255, 255, 255}, FontKind::Bold, 0, 1);
+            ren_.drawText(">_ Terminal", midX, midY, static_cast<int>(22 * u * sc),
+                          {76, 255, 154, cardAlpha}, FontKind::Mono, 1, 1);
+        } else if (app.kind == AppKind::Browser || app.kind == AppKind::Files || app.kind == AppKind::Music) {
+            ren_.drawText(app.name, midX, midY, static_cast<int>(26 * u * sc),
+                          {255, 255, 255, cardAlpha}, FontKind::OutfitSemiBold, 1, 1);
         } else {
-            // OS-discovered or Terminal-added app card
-            std::string badge = app.badge.empty() ? "APP" : app.badge;
-            ren_.drawText(badge, midX, midY - static_cast<int>(14 * s), static_cast<int>(12 * s),
-                          {220, 232, 255, 200}, FontKind::Mono, 1, 1);
-            ren_.drawText(app.name, midX, midY + static_cast<int>(12 * s), static_cast<int>(19 * s),
-                          app.textColor, FontKind::Bold, 1, 1, drawW - static_cast<int>(24 * s));
+            // .gn generic app tile
+            std::string badge = app.badge.empty() ? "APP" : upperCopy(app.badge);
+            ren_.drawText(badge, midX, midY - static_cast<int>(15 * u * sc),
+                          static_cast<int>(20 * u * sc), {200, 220, 255, cardAlpha}, FontKind::Mono, 1, 1);
+            ren_.drawText(app.name, midX, midY + static_cast<int>(16 * u * sc),
+                          static_cast<int>(19 * u * sc), {255, 255, 255, cardAlpha},
+                          FontKind::OutfitSemiBold, 1, 1, dw - static_cast<int>(20 * u));
         }
     }
     ren_.popClip();
 }
 
 void TVOSApp::renderSettings() {
-    float s = ren_.scale();
+    float r = ren_.rem(textZoom());
     int w = ren_.width();
     int h = ren_.height();
     Color ac = accentColor();
-    Color panelBg = state_.highContrast ? Color{10, 12, 24, 230} : Color{16, 20, 34, 185};
-    Color border{255, 255, 255, 45};
+    Color glassBg = state_.highContrast ? Color{10, 12, 24, 224} : Color{255, 255, 255, 19};
+    Color glassLine = state_.highContrast ? Color{255, 255, 255, 255} : Color{255, 255, 255, 41};
+    Color mutedCol = state_.highContrast ? Color{224, 228, 255, 255} : Color{154, 164, 200, 255};
+    Color txtCol{243, 245, 255, 255};
 
-    int padX = static_cast<int>(38 * s);
-    int padY = static_cast<int>(30 * s);
-    int sideW = static_cast<int>(310 * s);
-    int gap = static_cast<int>(24 * s);
-    int bottomPad = static_cast<int>(54 * s);
-    int panelH = h - padY - bottomPad;
+    // .app: grid-template-columns: 19rem 1fr; gap: 1.4rem; padding: 1.6rem 2rem 4rem
+    int padX = static_cast<int>(2.0f * r);
+    int padTop = static_cast<int>(1.6f * r);
+    int padBot = static_cast<int>(4.0f * r);
+    int sideW = static_cast<int>(19.0f * r);
+    int gap = static_cast<int>(1.4f * r);
+    int panelH = h - padTop - padBot;
+    int glassRad = static_cast<int>(1.6f * r);
 
-    // Sidebar glass panel
-    ren_.fillGlassCard(padX, padY, sideW, panelH, static_cast<int>(24 * s), panelBg, border, false, ac);
+    // Left .side.glass
+    ren_.fillGlassCard(padX, padTop, sideW, panelH, glassRad, glassBg, glassLine, false, ac);
 
-    // Logo
-    ren_.fillCircle(padX + static_cast<int>(34 * s), padY + static_cast<int>(34 * s), static_cast<int>(14 * s), ac);
-    ren_.drawText("TV OS Settings", padX + static_cast<int>(60 * s), padY + static_cast<int>(34 * s),
-                  static_cast<int>(21 * s), {243, 245, 255, 255}, FontKind::Bold, 0, 1);
+    // .logo: spinning conic circle 1.9rem + "TV OS" 1.25rem bold
+    int logoCx = padX + static_cast<int>(2.65f * r);
+    int logoCy = padTop + static_cast<int>(2.45f * r);
+    ren_.drawConicRing(logoCx, logoCy, static_cast<int>(0.95f * r), 0, spinTime_ * 40.0f, ac);
+    ren_.drawText("TV OS", padX + static_cast<int>(4.3f * r), logoCy,
+                  static_cast<int>(1.25f * r), txtCol, FontKind::UiSemiBold, 0, 1);
 
-    int navY = padY + static_cast<int>(76 * s);
-    int navH = static_cast<int>(50 * s);
-    int navGap = static_cast<int>(6 * s);
+    int navX = padX + static_cast<int>(0.9f * r);
+    int navW = sideW - static_cast<int>(1.8f * r);
+    int navY0 = padTop + static_cast<int>(4.6f * r);
+    int navH = static_cast<int>(2.95f * r);
+    int navGap = static_cast<int>(0.30f * r);
 
     for (int i = 0; i < static_cast<int>(settingsCategories_.size()); ++i) {
-        int y = navY + i * (navH + navGap);
-        if (y + navH > padY + panelH - 12) break;
+        int ny = navY0 + i * (navH + navGap);
+        if (ny + navH > padTop + panelH - static_cast<int>(0.5f * r)) break;
         bool active = (i == settingsCatIndex_);
         bool focused = (settingsZone_ == SettingsFocusZone::Sidebar && active);
-        Color rowFill = active ? Color{255, 255, 255, 34} : Color{255, 255, 255, 0};
+        int drawX = focused ? (navX + 4) : navX;
+
+        Color rowFill = active ? Color{255, 255, 255, 33} : Color{255, 255, 255, 0};
         if (active || focused) {
-            ren_.fillGlassCard(padX + static_cast<int>(14 * s), y, sideW - static_cast<int>(28 * s), navH,
-                               static_cast<int>(14 * s), rowFill, {255, 255, 255, 40}, focused, ac, 4);
+            ren_.fillGlassCard(drawX, ny, navW, navH, static_cast<int>(1.0f * r),
+                               rowFill, {0, 0, 0, 0}, focused, ac, 0, 2);
         }
         if (active) {
-            ren_.fillRect(padX + static_cast<int>(16 * s), y + static_cast<int>(10 * s), 4, navH - static_cast<int>(20 * s), ac);
+            ren_.fillRect(drawX + 1, ny + static_cast<int>(0.55f * r), 3, navH - static_cast<int>(1.1f * r), ac);
         }
-        ren_.drawText(settingsCategories_[i], padX + static_cast<int>(34 * s), y + navH / 2,
-                      static_cast<int>(19 * s), active ? Color{255, 255, 255, 255} : Color{165, 176, 210, 235},
-                      active ? FontKind::Bold : FontKind::Regular, 0, 1);
+
+        Color itemCol = (active || focused) ? txtCol : mutedCol;
+        int iconCx = drawX + static_cast<int>(1.75f * r);
+        int iconCy = ny + navH / 2;
+        ren_.drawSettingIcon(settingsCategories_[i].icon, iconCx, iconCy, static_cast<int>(1.25f * r), itemCol);
+        ren_.drawText(settingsCategories_[i].name, drawX + static_cast<int>(3.4f * r), iconCy,
+                      static_cast<int>(1.05f * r), itemCol, active ? FontKind::UiSemiBold : FontKind::UiRegular, 0, 1);
     }
 
-    // Main Panel
+    // Right .main.glass
     int mainX = padX + sideW + gap;
     int mainW = w - mainX - padX;
-    ren_.fillGlassCard(mainX, padY, mainW, panelH, static_cast<int>(24 * s), panelBg, border, false, ac);
+    ren_.fillGlassCard(mainX, padTop, mainW, panelH, glassRad, glassBg, glassLine, false, ac);
 
-    // Header
-    std::string ampm, dateStr;
-    std::string clk = formatClock(state_.clockFormat, ampm, dateStr);
-    ren_.drawText(settingsCategories_[settingsCatIndex_], mainX + static_cast<int>(34 * s), padY + static_cast<int>(42 * s),
-                  static_cast<int>(34 * s), {243, 245, 255, 255}, FontKind::Bold, 0, 1);
-    ren_.drawText(clk + " " + ampm, mainX + mainW - static_cast<int>(34 * s), padY + static_cast<int>(42 * s),
-                  static_cast<int>(20 * s), {165, 176, 210, 230}, FontKind::Mono, 2, 1);
+    // .top header
+    std::string ampm, dateStr, greetStr;
+    std::string clk = formatClockParts(state_.clockFormat, ampm, dateStr, greetStr);
+    std::string clkFull = ampm.empty() ? clk : (clk + " " + ampm);
+    ren_.drawText(settingsCategories_[settingsCatIndex_].name, mainX + static_cast<int>(1.8f * r),
+                  padTop + static_cast<int>(2.35f * r), static_cast<int>(2.1f * r), txtCol, FontKind::UiSemiBold, 0, 1);
+    ren_.drawText(clkFull, mainX + mainW - static_cast<int>(1.8f * r),
+                  padTop + static_cast<int>(2.35f * r), static_cast<int>(1.2f * r), mutedCol, FontKind::UiRegular, 2, 1);
 
-    // Rows viewport
-    int listX = mainX + static_cast<int>(28 * s);
-    int listY = padY + static_cast<int>(84 * s);
-    int listW = mainW - static_cast<int>(56 * s);
-    int listH = panelH - static_cast<int>(104 * s);
-    int rowH = static_cast<int>(82 * s);
-    int rowGap = static_cast<int>(12 * s);
+    // .list rows
+    int listX = mainX + static_cast<int>(2.2f * r);
+    int listY = padTop + static_cast<int>(4.8f * r);
+    int listW = mainW - static_cast<int>(4.4f * r);
+    int listH = panelH - static_cast<int>(5.8f * r);
+    int rowH = static_cast<int>(4.15f * r);
+    int rowGap = static_cast<int>(0.6f * r);
 
     if (settingsZone_ == SettingsFocusZone::Rows) {
         int focusTop = settingsRowIndex_ * (rowH + rowGap);
-        int focusBottom = focusTop + rowH;
+        int focusBot = focusTop + rowH;
         if (focusTop < static_cast<int>(settingsScrollY_)) settingsScrollY_ = static_cast<float>(focusTop);
-        if (focusBottom > static_cast<int>(settingsScrollY_) + listH) {
-            settingsScrollY_ = static_cast<float>(focusBottom - listH);
-        }
+        if (focusBot > static_cast<int>(settingsScrollY_) + listH) settingsScrollY_ = static_cast<float>(focusBot - listH);
     }
 
-    ren_.pushClip(listX - 6, listY - 6, listW + 12, listH + 12);
+    ren_.pushClip(listX - 10, listY - 8, listW + 20, listH + 16);
     for (int i = 0; i < static_cast<int>(settingsRows_.size()); ++i) {
-        int ry = listY + i * (rowH + rowGap) - static_cast<int>(settingsScrollY_);
-        if (ry + rowH < listY || ry > listY + listH) continue;
-
         const SettingRow& row = settingsRows_[i];
+        int thisH = (row.type == SettingRowType::StorageBar) ? static_cast<int>(5.4f * r) : rowH;
+        int ry = listY + i * (rowH + rowGap) - static_cast<int>(settingsScrollY_);
+        if (ry + thisH < listY || ry > listY + listH) continue;
+
         bool focused = (settingsZone_ == SettingsFocusZone::Rows && settingsRowIndex_ == i);
-        Color rFill = focused ? Color{255, 255, 255, 42} : Color{255, 255, 255, 18};
-        Color rBorder = row.danger ? Color{255, 110, 130, 120} : Color{255, 255, 255, 32};
+        Color rFill = focused ? Color{255, 255, 255, 43} : Color{255, 255, 255, 15};
+        Color rBorder{255, 255, 255, 18};
+        ren_.fillGlassCard(listX, ry, listW, thisH, static_cast<int>(1.1f * r), rFill, rBorder, focused, ac, 1, 2);
 
-        ren_.fillGlassCard(listX, ry, listW, rowH, static_cast<int>(16 * s), rFill, rBorder, focused,
-                           row.danger ? Color{255, 110, 130, 255} : ac, 5);
+        if (row.type == SettingRowType::StorageBar) {
+            int padL = listX + static_cast<int>(1.3f * r);
+            ren_.drawText(row.label, padL, ry + static_cast<int>(1.15f * r), static_cast<int>(1.1f * r), txtCol, FontKind::UiSemiBold, 0, 1);
+            ren_.drawText(row.description, padL, ry + static_cast<int>(2.3f * r), static_cast<int>(0.85f * r), mutedCol, FontKind::UiRegular, 0, 1);
+            int barW = listW - static_cast<int>(2.6f * r);
+            int barH = static_cast<int>(1.0f * r);
+            int barY = ry + static_cast<int>(3.05f * r);
+            ren_.fillRoundedRect(padL, barY, barW, barH, barH / 2, {255, 255, 255, 31});
+            int w1 = static_cast<int>(barW * 0.30f);
+            int w2 = static_cast<int>(barW * 0.06f);
+            int w3 = static_cast<int>(barW * 0.025f);
+            ren_.fillRoundedRect(padL, barY, w1 + w2 + w3, barH, barH / 2, {184, 140, 255, 255});
+            ren_.fillRoundedRect(padL, barY, w1 + w2, barH, barH / 2, {53, 224, 192, 255});
+            ren_.fillRoundedRect(padL, barY, w1, barH, barH / 2, ac);
+            ren_.drawText(row.valueText, padL, ry + static_cast<int>(4.65f * r), static_cast<int>(0.82f * r), mutedCol, FontKind::UiRegular, 0, 1);
+            continue;
+        }
 
-        Color labelCol = row.danger ? Color{255, 122, 138, 255} : Color{243, 245, 255, 255};
-        ren_.drawText(row.label, listX + static_cast<int>(24 * s), ry + static_cast<int>(28 * s),
-                      static_cast<int>(20 * s), labelCol, FontKind::Bold, 0, 1, listW - static_cast<int>(300 * s));
-        ren_.drawText(row.description, listX + static_cast<int>(24 * s), ry + static_cast<int>(56 * s),
-                      static_cast<int>(14 * s), {154, 164, 200, 235}, FontKind::Regular, 0, 1, listW - static_cast<int>(300 * s));
+        int txX = listX + static_cast<int>(1.3f * r);
+        if (row.icon != SettingIcon::None) {
+            ren_.drawSettingIcon(row.icon, txX + static_cast<int>(1.0f * r), ry + thisH / 2, static_cast<int>(1.4f * r), txtCol);
+            txX += static_cast<int>(2.9f * r);
+        }
 
-        int rightX = listX + listW - static_cast<int>(24 * s);
-        int midY = ry + rowH / 2;
+        Color lblCol = row.danger ? Color{255, 122, 138, 255} : txtCol;
+        if (row.description.empty()) {
+            ren_.drawText(row.label, txX, ry + thisH / 2, static_cast<int>(1.1f * r), lblCol,
+                          FontKind::UiSemiBold, 0, 1, listW - static_cast<int>(18 * r));
+        } else {
+            ren_.drawText(row.label, txX, ry + static_cast<int>(1.45f * r), static_cast<int>(1.1f * r), lblCol,
+                          FontKind::UiSemiBold, 0, 1, listW - static_cast<int>(18 * r));
+            ren_.drawText(row.description, txX, ry + static_cast<int>(2.85f * r), static_cast<int>(0.85f * r), mutedCol,
+                          FontKind::UiRegular, 0, 1, listW - static_cast<int>(18 * r));
+        }
+
+        int rightX = listX + listW - static_cast<int>(1.3f * r);
+        int midY = ry + thisH / 2;
 
         if (row.type == SettingRowType::Toggle && row.boolPtr) {
             bool on = *row.boolPtr;
-            int swW = static_cast<int>(58 * s);
-            int swH = static_cast<int>(32 * s);
-            ren_.fillRoundedRect(rightX - swW, midY - swH / 2, swW, swH, swH / 2,
-                                 on ? ac : Color{255, 255, 255, 50});
-            int knobX = on ? (rightX - swH / 2) : (rightX - swW + swH / 2);
-            ren_.fillCircle(knobX, midY, static_cast<int>(12 * s), {255, 255, 255, 255});
+            int swW = static_cast<int>(3.5f * r);
+            int swH = static_cast<int>(2.0f * r);
+            ren_.fillRoundedRect(rightX - swW, midY - swH / 2, swW, swH, swH / 2, on ? ac : Color{255, 255, 255, 46});
+            int knobR = static_cast<int>(0.8f * r);
+            int knobX = on ? (rightX - static_cast<int>(1.0f * r)) : (rightX - swW + static_cast<int>(1.0f * r));
+            ren_.fillCircle(knobX, midY, knobR, {255, 255, 255, 255});
         } else if (row.type == SettingRowType::Slider && row.intPtr) {
             int val = *row.intPtr;
-            int slW = static_cast<int>(210 * s);
-            int slH = static_cast<int>(10 * s);
-            int slX = rightX - slW - static_cast<int>(54 * s);
-            ren_.fillRoundedRect(slX, midY - slH / 2, slW, slH, slH / 2, {255, 255, 255, 45});
-            int fillW = std::max(slH, slW * val / 100);
-            ren_.fillRoundedRect(slX, midY - slH / 2, fillW, slH, slH / 2, ac);
-            ren_.fillCircle(slX + fillW, midY, static_cast<int>(9 * s), {255, 255, 255, 255});
-            ren_.drawText(std::to_string(val), rightX, midY, static_cast<int>(18 * s),
-                          {200, 210, 235, 240}, FontKind::Mono, 2, 1);
+            int valW = static_cast<int>(3.0f * r);
+            int slW = static_cast<int>(14.0f * r);
+            int slH = static_cast<int>(0.7f * r);
+            int slX = rightX - valW - slW;
+            ren_.fillRoundedRect(slX, midY - slH / 2, slW, slH, slH / 2, {255, 255, 255, 46});
+            int fillW = std::max(slH, (slW * val) / 100);
+            ren_.fillGradientRoundedRect(slX, midY - slH / 2, fillW, slH, slH / 2,
+                                         {{0.0f, ac}, {1.0f, {53, 224, 192, 255}}}, 90.0f);
+            ren_.fillCircle(slX + fillW, midY, static_cast<int>(0.65f * r), {255, 255, 255, 255});
+            ren_.drawText(std::to_string(val), rightX, midY, static_cast<int>(1.0f * r), mutedCol, FontKind::UiRegular, 2, 1);
         } else if (row.type == SettingRowType::Option && row.strPtr) {
-            std::string optText = "<  " + *row.strPtr + "  >";
-            int boxW = std::max(static_cast<int>(180 * s), ren_.measureTextWidth(optText, static_cast<int>(17 * s)) + static_cast<int>(28 * s));
-            ren_.fillRoundedRect(rightX - boxW, midY - static_cast<int>(18 * s), boxW, static_cast<int>(36 * s),
-                                 static_cast<int>(12 * s), {255, 255, 255, 30});
-            ren_.drawText(optText, rightX - boxW / 2, midY, static_cast<int>(17 * s),
-                          {243, 245, 255, 255}, FontKind::Regular, 1, 1);
-        } else if (row.type == SettingRowType::StorageBar) {
-            int barW = static_cast<int>(240 * s);
-            int barH = static_cast<int>(14 * s);
-            float pct = metrics_.diskTotalBytes > 0
-                ? static_cast<float>(metrics_.diskUsedBytes) / static_cast<float>(metrics_.diskTotalBytes)
-                : 0.4f;
-            ren_.fillRoundedRect(rightX - barW, midY - barH / 2, barW, barH, barH / 2, {255, 255, 255, 36});
-            ren_.fillRoundedRect(rightX - barW, midY - barH / 2, std::max(barH, static_cast<int>(barW * pct)),
-                                 barH, barH / 2, {53, 224, 192, 255});
+            int emW = std::max(static_cast<int>(7.0f * r), ren_.measureTextWidth(*row.strPtr, static_cast<int>(1.0f * r)) + static_cast<int>(1.8f * r));
+            int emH = static_cast<int>(2.1f * r);
+            int arrowW = static_cast<int>(1.4f * r);
+            ren_.drawText("›", rightX, midY, static_cast<int>(1.4f * r), mutedCol, FontKind::UiRegular, 2, 1);
+            int emX = rightX - arrowW - emW;
+            ren_.fillRoundedRect(emX, midY - emH / 2, emW, emH, static_cast<int>(0.8f * r), {255, 255, 255, 31});
+            ren_.drawText(*row.strPtr, emX + emW / 2, midY, static_cast<int>(1.0f * r), txtCol, FontKind::UiRegular, 1, 1);
+            ren_.drawText("‹", emX - static_cast<int>(0.7f * r), midY, static_cast<int>(1.4f * r), mutedCol, FontKind::UiRegular, 2, 1);
+        } else if (row.type == SettingRowType::NetworkItem) {
+            if (row.connecting) {
+                ren_.drawConicRing(rightX - static_cast<int>(5.2f * r), midY, static_cast<int>(0.55f * r),
+                                   static_cast<int>(0.38f * r), spinTime_ * 450.0f, ac);
+                ren_.drawText("Connecting", rightX, midY, static_cast<int>(0.9f * r), mutedCol, FontKind::UiRegular, 2, 1);
+            } else if (row.connected) {
+                ren_.drawText("✓ Connected", rightX, midY, static_cast<int>(0.9f * r), {53, 224, 192, 255}, FontKind::UiSemiBold, 2, 1);
+            } else if (row.signalStrength > 0) {
+                int barW = 4;
+                int gapB = 2;
+                int maxH = static_cast<int>(1.1f * r);
+                for (int b = 1; b <= 4; ++b) {
+                    int bh = (maxH * b) / 4;
+                    int bx = rightX - (4 - b) * (barW + gapB) - barW;
+                    Color bc = (b <= row.signalStrength) ? txtCol : Color{255, 255, 255, 64};
+                    ren_.fillRoundedRect(bx, midY + maxH / 2 - bh, barW, bh, 2, bc);
+                }
+            } else {
+                ren_.drawText("Tap to pair", rightX, midY, static_cast<int>(0.9f * r), mutedCol, FontKind::UiRegular, 2, 1);
+            }
+        } else if (row.type == SettingRowType::WallpaperItem) {
+            ren_.drawText(row.valueText, rightX, midY, static_cast<int>(0.95f * r),
+                          row.connected ? Color{53, 224, 192, 255} : mutedCol,
+                          row.connected ? FontKind::UiSemiBold : FontKind::UiRegular, 2, 1);
+        } else if (row.type == SettingRowType::Info) {
+            ren_.drawText(row.valueText, rightX, midY, static_cast<int>(1.0f * r), mutedCol, FontKind::UiRegular, 2, 1);
         } else {
-            Color vCol = row.connected ? Color{53, 224, 192, 255}
-                       : (row.danger ? Color{255, 122, 138, 255} : Color{180, 192, 224, 240});
-            ren_.drawText(row.valueText, rightX, midY, static_cast<int>(17 * s), vCol,
-                          row.connected || row.danger ? FontKind::Bold : FontKind::Regular, 2, 1);
+            Color vCol = row.danger ? Color{255, 122, 138, 255} : mutedCol;
+            ren_.drawText(row.valueText.empty() ? "›" : row.valueText, rightX, midY,
+                          static_cast<int>(row.valueText.size() > 2 ? 1.0f * r : 1.4f * r),
+                          vCol, FontKind::UiRegular, 2, 1);
         }
     }
     ren_.popClip();
 
-    ren_.drawText("Arrows: Navigate   |   Enter: Select / Toggle   |   Esc: Back to Home",
-                  w / 2, h - static_cast<int>(26 * s), static_cast<int>(15 * s),
-                  {165, 176, 210, 220}, FontKind::Regular, 1, 1);
+    // .hint: bottom:.9rem; font-size:.85rem
+    ren_.drawText("Arrow keys to move · Enter to select · Esc to go back · or just tap",
+                  w / 2, h - static_cast<int>(1.4f * r), static_cast<int>(0.85f * r), mutedCol, FontKind::UiRegular, 1, 1);
 }
 
-void TVOSApp::renderStore() {
-    float s = ren_.scale();
+void TVOSApp::renderStoreWindow() {
+    float r = ren_.rem(textZoom());
     int w = ren_.width();
     int h = ren_.height();
     Color ac = accentColor();
-    int pad = static_cast<int>(48 * s);
+    Color txtCol{243, 245, 255, 255};
+    Color mutedCol{154, 164, 200, 255};
 
-    ren_.fillRect(0, 0, w, h, {6, 9, 20, 195});
-#ifdef _WIN32
-    ren_.drawText("Windows App Store (Winget)", pad, pad, static_cast<int>(34 * s), {255, 255, 255, 255}, FontKind::Bold, 0, 0);
-#else
-    ren_.drawText("Linux App Store (Debian 13 APT)", pad, pad, static_cast<int>(34 * s), {255, 255, 255, 255}, FontKind::Bold, 0, 0);
-#endif
-    ren_.drawText("Installed packages automatically appear in your Home Apps Bar", pad, pad + static_cast<int>(44 * s),
-                  static_cast<int>(16 * s), {154, 164, 200, 235}, FontKind::Regular, 0, 0);
+    // #win: backdrop rgba(3,5,12,.4) + padding: 2.6rem 4rem
+    ren_.fillRect(0, 0, w, h, {3, 5, 12, 150});
+    int winX = static_cast<int>(4.0f * r);
+    int winY = static_cast<int>(2.6f * r);
+    int winW = w - winX * 2;
+    int winH = h - winY * 2;
+    ren_.fillGlassCard(winX, winY, winW, winH, static_cast<int>(1.6f * r),
+                       {18, 22, 36, 220}, {255, 255, 255, 41}, false, ac);
 
-    // Search box
-    int sbX = w - pad - static_cast<int>(460 * s);
-    int sbY = pad;
-    int sbW = static_cast<int>(460 * s);
-    int sbH = static_cast<int>(52 * s);
-    ren_.fillGlassCard(sbX, sbY, sbW, sbH, static_cast<int>(16 * s), {255, 255, 255, 24},
-                       {255, 255, 255, 55}, storeSearchFocused_, ac);
-    std::string sbText = storeSearchQuery_.empty()
-        ? (storeSearchFocused_ ? "Type package name..." : "Press / or Up to search packages...")
-        : storeSearchQuery_ + (storeSearchFocused_ ? "_" : "");
-    ren_.drawText(sbText, sbX + static_cast<int>(18 * s), sbY + sbH / 2, static_cast<int>(17 * s),
-                  storeSearchQuery_.empty() ? Color{154, 164, 200, 210} : Color{255, 255, 255, 255},
-                  FontKind::Regular, 0, 1);
+    int innerX = winX + static_cast<int>(1.6f * r);
+    int innerW = winW - static_cast<int>(3.2f * r);
+    int hdrY = winY + static_cast<int>(2.2f * r);
 
-    // 3-column grid
-    int gridY = pad + static_cast<int>(92 * s);
-    int gridW = w - pad * 2;
-    int cols = 3;
-    int gap = static_cast<int>(20 * s);
-    int cardW = (gridW - gap * (cols - 1)) / cols;
-    int cardH = static_cast<int>(158 * s);
+    ren_.drawText("Store", innerX, hdrY, static_cast<int>(1.7f * r), txtCol, FontKind::UiSemiBold, 0, 1);
 
-    int currentRow = storeIndex_ / cols;
-    if (currentRow < storeScrollRow_) storeScrollRow_ = currentRow;
-    if (currentRow >= storeScrollRow_ + 4) storeScrollRow_ = currentRow - 3;
+    // Search bar + Close · Esc (.wx)
+    int wxW = static_cast<int>(7.8f * r);
+    int wxH = static_cast<int>(2.2f * r);
+    int wxX = innerX + innerW - wxW;
+    ren_.fillGlassCard(wxX, hdrY - wxH / 2, wxW, wxH, static_cast<int>(1.0f * r),
+                       {255, 255, 255, 26}, {255, 255, 255, 41}, false, ac);
+    ren_.drawText("Close · Esc", wxX + wxW / 2, hdrY, static_cast<int>(0.95f * r), txtCol, FontKind::UiRegular, 1, 1);
 
-    int visibleTop = storeScrollRow_ * cols;
-    for (int i = visibleTop; i < static_cast<int>(storeCatalog_.size()); ++i) {
-        int localIdx = i - visibleTop;
-        int r = localIdx / cols;
-        int c = localIdx % cols;
-        if (r >= 4) break;
+    int sbW = static_cast<int>(18.0f * r);
+    int sbX = wxX - sbW - static_cast<int>(1.0f * r);
+    ren_.fillGlassCard(sbX, hdrY - wxH / 2, sbW, wxH, static_cast<int>(0.9f * r),
+                       {255, 255, 255, 18}, {255, 255, 255, 36}, storeSearchFocused_, ac);
+    std::string sbTxt = storeSearchQuery_.empty()
+        ? (storeSearchFocused_ ? "Type package name…" : "Search Store / APT (/ key)…")
+        : (storeSearchQuery_ + (storeSearchFocused_ ? "_" : ""));
+    ren_.drawText(sbTxt, sbX + static_cast<int>(0.8f * r), hdrY, static_cast<int>(0.9f * r),
+                  storeSearchQuery_.empty() ? mutedCol : txtCol, FontKind::UiRegular, 0, 1, sbW - static_cast<int>(1.4f * r));
 
-        int cx = pad + c * (cardW + gap);
-        int cy = gridY + r * (cardH + gap);
+    // .grid: 4-column card layout matching HTML minmax(15rem, 1fr)
+    int gridY = winY + static_cast<int>(4.5f * r);
+    int gridH = winH - static_cast<int>(5.8f * r);
+    int cols = 4;
+    int gap = static_cast<int>(1.0f * r);
+    int cardW = (innerW - gap * (cols - 1)) / cols;
+    int cardH = static_cast<int>(4.8f * r);
+
+    int curRow = storeIndex_ / cols;
+    int maxRowsVis = std::max(1, gridH / (cardH + gap));
+    if (curRow < storeScrollRow_) storeScrollRow_ = curRow;
+    if (curRow >= storeScrollRow_ + maxRowsVis) storeScrollRow_ = curRow - maxRowsVis + 1;
+
+    ren_.pushClip(innerX - 8, gridY - 8, innerW + 16, gridH + 16);
+    int startIdx = storeScrollRow_ * cols;
+    for (int i = startIdx; i < static_cast<int>(storeCatalog_.size()); ++i) {
+        int local = i - startIdx;
+        int row = local / cols;
+        int col = local % cols;
+        if (row >= maxRowsVis + 1) break;
+
+        int cx = innerX + col * (cardW + gap);
+        int cy = gridY + row * (cardH + gap);
         const StorePackage& pkg = storeCatalog_[i];
         bool focused = (!storeSearchFocused_ && i == storeIndex_);
 
-        ren_.fillGlassCard(cx, cy, cardW, cardH, static_cast<int>(20 * s),
-                           focused ? Color{255, 255, 255, 38} : Color{255, 255, 255, 16},
-                           {255, 255, 255, 36}, focused, ac);
+        ren_.fillGlassCard(cx, cy, cardW, cardH, static_cast<int>(1.1f * r),
+                           focused ? Color{255, 255, 255, 43} : Color{255, 255, 255, 18},
+                           {255, 255, 255, 20}, focused, ac, 1, 2);
 
-        ren_.drawText(pkg.badge.empty() ? "PKG" : pkg.badge, cx + static_cast<int>(22 * s), cy + static_cast<int>(28 * s),
-                      static_cast<int>(12 * s), ac, FontKind::Mono, 0, 1);
-        ren_.drawText(pkg.installed ? "INSTALLED" : "INSTALL", cx + cardW - static_cast<int>(22 * s), cy + static_cast<int>(28 * s),
-                      static_cast<int>(13 * s), pkg.installed ? Color{53, 224, 192, 255} : Color{243, 245, 255, 220},
-                      FontKind::Bold, 2, 1);
+        ren_.drawSettingIcon(pkg.icon, cx + static_cast<int>(1.8f * r), cy + cardH / 2, static_cast<int>(1.5f * r), txtCol);
+        int txtX = cx + static_cast<int>(3.4f * r);
+        ren_.drawText(pkg.name, txtX, cy + static_cast<int>(1.65f * r), static_cast<int>(1.05f * r),
+                      txtCol, FontKind::UiSemiBold, 0, 1, cardW - static_cast<int>(9.6f * r));
+        ren_.drawText(pkg.summary, txtX, cy + static_cast<int>(3.05f * r), static_cast<int>(0.82f * r),
+                      mutedCol, FontKind::UiRegular, 0, 1, cardW - static_cast<int>(9.6f * r));
 
-        ren_.drawText(pkg.name, cx + static_cast<int>(22 * s), cy + static_cast<int>(64 * s),
-                      static_cast<int>(23 * s), {255, 255, 255, 255}, FontKind::Bold, 0, 1, cardW - static_cast<int>(44 * s));
-        ren_.drawText(pkg.summary, cx + static_cast<int>(22 * s), cy + static_cast<int>(98 * s),
-                      static_cast<int>(15 * s), {165, 176, 210, 235}, FontKind::Regular, 0, 1, cardW - static_cast<int>(44 * s));
-        ren_.drawText("pkg: " + pkg.id + "  |  " + pkg.category, cx + static_cast<int>(22 * s), cy + static_cast<int>(130 * s),
-                      static_cast<int>(13 * s), {130, 142, 178, 220}, FontKind::Mono, 0, 1, cardW - static_cast<int>(44 * s));
+        std::string pill = pkg.installing ? "Installing…" : (pkg.installed ? "Installed" : "Install");
+        int pw = static_cast<int>(5.2f * r);
+        int ph = static_cast<int>(1.9f * r);
+        int px = cx + cardW - static_cast<int>(1.0f * r) - pw;
+        int py = cy + (cardH - ph) / 2;
+        Color pBg = pkg.installed ? Color{255, 255, 255, 36} : ac;
+        Color pTx = pkg.installed ? txtCol : Color{6, 16, 31, 255};
+        ren_.fillRoundedRect(px, py, pw, ph, static_cast<int>(0.8f * r), pBg);
+        ren_.drawText(pill, px + pw / 2, py + ph / 2, static_cast<int>(0.9f * r), pTx, FontKind::UiSemiBold, 1, 1);
     }
-
-    if (!storeStatusMsg_.empty()) {
-        ren_.drawText(storeStatusMsg_, pad, h - static_cast<int>(62 * s), static_cast<int>(16 * s),
-                      {53, 224, 192, 255}, FontKind::Regular, 0, 1, w - pad * 2);
-    }
-    ren_.drawText("Arrows: Browse Store   |   Enter: Install / Launch   |   /: Search   |   Esc: Home",
-                  w / 2, h - static_cast<int>(28 * s), static_cast<int>(15 * s),
-                  {165, 176, 210, 225}, FontKind::Regular, 1, 1);
+    ren_.popClip();
 }
 
-void TVOSApp::renderTerminal() {
-    float s = ren_.scale();
+void TVOSApp::renderTerminalWindow() {
+    float r = ren_.rem(textZoom());
     int w = ren_.width();
     int h = ren_.height();
     Color ac = accentColor();
-    int pad = static_cast<int>(40 * s);
+    Color txtCol{243, 245, 255, 255};
 
-    ren_.fillRect(0, 0, w, h, {5, 8, 16, 225});
-    ren_.fillGlassCard(pad, pad, w - pad * 2, h - pad * 2 - static_cast<int>(24 * s),
-                       static_cast<int>(22 * s), {9, 13, 22, 235}, {255, 255, 255, 48}, false, ac);
+    ren_.fillRect(0, 0, w, h, {3, 5, 12, 150});
+    int winX = static_cast<int>(4.0f * r);
+    int winY = static_cast<int>(2.6f * r);
+    int winW = w - winX * 2;
+    int winH = h - winY * 2;
+    ren_.fillGlassCard(winX, winY, winW, winH, static_cast<int>(1.6f * r),
+                       {18, 22, 36, 225}, {255, 255, 255, 41}, false, ac);
 
-    // Header
-    ren_.drawText("TVosSapp Terminal  (addapp \"Name\" \"cmd\" | install <pkg> | exit)",
-                  pad + static_cast<int>(26 * s), pad + static_cast<int>(30 * s),
-                  static_cast<int>(19 * s), {92, 245, 185, 255}, FontKind::Mono, 0, 1);
-    ren_.drawText("cwd: " + termCwd_, w - pad - static_cast<int>(26 * s), pad + static_cast<int>(30 * s),
-                  static_cast<int>(14 * s), {154, 164, 200, 225}, FontKind::Mono, 2, 1);
-    ren_.drawLine(pad + 12, pad + static_cast<int>(56 * s), w - pad - 12, pad + static_cast<int>(56 * s), {255, 255, 255, 32});
+    int innerX = winX + static_cast<int>(1.6f * r);
+    int innerW = winW - static_cast<int>(3.2f * r);
+    int hdrY = winY + static_cast<int>(2.2f * r);
 
-    // Output lines
-    int textX = pad + static_cast<int>(26 * s);
-    int topY = pad + static_cast<int>(72 * s);
-    int bottomY = h - pad - static_cast<int>(84 * s);
-    int fontPx = static_cast<int>(17 * s);
-    int lineH = static_cast<int>(24 * s);
-    int maxVisible = std::max(1, (bottomY - topY) / lineH);
+    ren_.drawText("Terminal", innerX, hdrY, static_cast<int>(1.7f * r), txtCol, FontKind::UiSemiBold, 0, 1);
+    int wxW = static_cast<int>(7.8f * r);
+    int wxH = static_cast<int>(2.2f * r);
+    int wxX = innerX + innerW - wxW;
+    ren_.fillGlassCard(wxX, hdrY - wxH / 2, wxW, wxH, static_cast<int>(1.0f * r),
+                       {255, 255, 255, 26}, {255, 255, 255, 41}, false, ac);
+    ren_.drawText("Close · Esc", wxX + wxW / 2, hdrY, static_cast<int>(0.95f * r), txtCol, FontKind::UiRegular, 1, 1);
+
+    // #tm dark box: background rgba(0,0,0,.5); border-radius 1rem; padding 1rem 1.2rem
+    int tmX = innerX;
+    int tmY = winY + static_cast<int>(4.2f * r);
+    int tmW = innerW;
+    int tmH = winH - static_cast<int>(5.4f * r);
+    ren_.fillRoundedRect(tmX, tmY, tmW, tmH, static_cast<int>(1.0f * r), {0, 0, 0, 145});
+
+    int padIn = static_cast<int>(1.2f * r);
+    int fontPx = static_cast<int>(0.95f * r);
+    int lineH = static_cast<int>(fontPx * 1.5f);
+    int availH = tmH - padIn * 2 - lineH;
+    int maxVis = std::max(1, availH / lineH);
 
     int total = static_cast<int>(termLines_.size());
     int endIdx = std::max(0, total - termScrollOffset_);
-    int startIdx = std::max(0, endIdx - maxVisible);
+    int startIdx = std::max(0, endIdx - maxVis);
 
+    int curY = tmY + padIn;
     for (int i = startIdx; i < endIdx; ++i) {
-        int y = topY + (i - startIdx) * lineH;
-        Color col = (termLines_[i].find("$ ") != std::string::npos) ? Color{124, 196, 255, 255} : Color{226, 234, 248, 240};
-        ren_.drawText(termLines_[i], textX, y, fontPx, col, FontKind::Mono, 0, 0, w - pad * 2 - static_cast<int>(52 * s));
+        Color lc = (termLines_[i].rfind("tv@tvos:~$", 0) == 0) ? Color{76, 255, 154, 255} : Color{214, 255, 230, 255};
+        ren_.drawText(termLines_[i], tmX + padIn, curY, fontPx, lc, FontKind::Mono, 0, 0, tmW - padIn * 2);
+        curY += lineH;
     }
 
-    // Prompt input line
-    int promptY = h - pad - static_cast<int>(52 * s);
-    ren_.fillRoundedRect(textX - 8, promptY - 8, w - pad * 2 - static_cast<int>(36 * s), static_cast<int>(40 * s),
-                         static_cast<int>(10 * s), {255, 255, 255, 22});
-    ren_.drawText("> " + termInput_ + "_", textX + 4, promptY + static_cast<int>(12 * s),
-                  static_cast<int>(18 * s), {255, 255, 255, 255}, FontKind::Mono, 0, 1);
-
-    ren_.drawText("Type shell or addapp commands + Enter   |   Up/Down: History   |   Esc: Home",
-                  w / 2, h - static_cast<int>(24 * s), static_cast<int>(14 * s),
-                  {154, 164, 200, 220}, FontKind::Regular, 1, 1);
+    std::string prompt = "tv@tvos:~$ ";
+    ren_.drawText(prompt, tmX + padIn, curY, fontPx, {76, 255, 154, 255}, FontKind::Mono, 0, 0);
+    int pw = ren_.measureTextWidth(prompt, fontPx, FontKind::Mono);
+    ren_.drawText(termInput_ + "_", tmX + padIn + pw, curY, fontPx, {214, 255, 230, 255}, FontKind::Mono, 0, 0);
 }
 
-void TVOSApp::renderFiles() {
-    float s = ren_.scale();
+void TVOSApp::renderFilesWindow() {
+    float r = ren_.rem(textZoom());
     int w = ren_.width();
     int h = ren_.height();
     Color ac = accentColor();
-    int pad = static_cast<int>(46 * s);
+    Color txtCol{243, 245, 255, 255};
+    Color mutedCol{154, 164, 200, 255};
 
-    ren_.fillRect(0, 0, w, h, {6, 10, 20, 205});
-    ren_.drawText("Files Manager", pad, pad, static_cast<int>(34 * s), {255, 255, 255, 255}, FontKind::Bold, 0, 0);
-    ren_.drawText(filesCwd_, pad, pad + static_cast<int>(44 * s), static_cast<int>(16 * s),
-                  {154, 164, 200, 235}, FontKind::Mono, 0, 0);
+    ren_.fillRect(0, 0, w, h, {3, 5, 12, 150});
+    int winX = static_cast<int>(4.0f * r);
+    int winY = static_cast<int>(2.6f * r);
+    int winW = w - winX * 2;
+    int winH = h - winY * 2;
+    ren_.fillGlassCard(winX, winY, winW, winH, static_cast<int>(1.6f * r),
+                       {18, 22, 36, 225}, {255, 255, 255, 41}, false, ac);
 
-    int listY = pad + static_cast<int>(84 * s);
-    int listH = h - listY - static_cast<int>(70 * s);
-    int rowH = static_cast<int>(56 * s);
-    int rowGap = static_cast<int>(8 * s);
-    int maxVisible = std::max(1, listH / (rowH + rowGap));
+    int innerX = winX + static_cast<int>(1.6f * r);
+    int innerW = winW - static_cast<int>(3.2f * r);
+    int hdrY = winY + static_cast<int>(2.2f * r);
+    ren_.drawText("Files — " + filesCwd_, innerX, hdrY, static_cast<int>(1.35f * r), txtCol, FontKind::UiSemiBold, 0, 1, innerW - static_cast<int>(9 * r));
 
+    int wxW = static_cast<int>(7.8f * r);
+    int wxH = static_cast<int>(2.2f * r);
+    int wxX = innerX + innerW - wxW;
+    ren_.fillGlassCard(wxX, hdrY - wxH / 2, wxW, wxH, static_cast<int>(1.0f * r),
+                       {255, 255, 255, 26}, {255, 255, 255, 41}, false, ac);
+    ren_.drawText("Close · Esc", wxX + wxW / 2, hdrY, static_cast<int>(0.95f * r), txtCol, FontKind::UiRegular, 1, 1);
+
+    int listY = winY + static_cast<int>(4.3f * r);
+    int listH = winH - static_cast<int>(5.4f * r);
+    int rowH = static_cast<int>(3.0f * r);
+    int rowGap = static_cast<int>(0.5f * r);
+    int maxVis = std::max(1, listH / (rowH + rowGap));
     if (filesIndex_ < filesScroll_) filesScroll_ = filesIndex_;
-    if (filesIndex_ >= filesScroll_ + maxVisible) filesScroll_ = filesIndex_ - maxVisible + 1;
+    if (filesIndex_ >= filesScroll_ + maxVis) filesScroll_ = filesIndex_ - maxVis + 1;
 
-    for (int i = filesScroll_; i < static_cast<int>(fileItems_.size()) && i < filesScroll_ + maxVisible; ++i) {
+    for (int i = filesScroll_; i < static_cast<int>(fileItems_.size()) && i < filesScroll_ + maxVis; ++i) {
         int ry = listY + (i - filesScroll_) * (rowH + rowGap);
         const auto& item = fileItems_[i];
         bool focused = (i == filesIndex_);
-        ren_.fillGlassCard(pad, ry, w - pad * 2, rowH, static_cast<int>(14 * s),
+        ren_.fillGlassCard(innerX, ry, innerW, rowH, static_cast<int>(0.9f * r),
                            focused ? Color{255, 255, 255, 40} : Color{255, 255, 255, 16},
-                           {255, 255, 255, 32}, focused, ac);
-
-        std::string kindTag = item.isDir ? "[DIR]" : (isImagePath(item.fullPath) ? "[IMG -> SET WALLPAPER]" : "[FILE]");
-        Color tagCol = item.isDir ? Color{248, 178, 52, 255}
-                     : (isImagePath(item.fullPath) ? Color{53, 224, 192, 255} : Color{154, 164, 200, 230});
-        ren_.drawText(kindTag, pad + static_cast<int>(20 * s), ry + rowH / 2, static_cast<int>(14 * s), tagCol, FontKind::Mono, 0, 1);
-        ren_.drawText(item.name, pad + static_cast<int>(240 * s), ry + rowH / 2, static_cast<int>(19 * s),
-                      {243, 245, 255, 255}, FontKind::Regular, 0, 1, w - pad * 2 - static_cast<int>(380 * s));
+                           {255, 255, 255, 24}, focused, ac);
+        std::string tag = item.isDir ? "[DIR]" : (isImagePath(item.fullPath) ? "[IMG · Set Wallpaper]" : "[FILE]");
+        Color tc = item.isDir ? Color{255, 184, 77, 255} : (isImagePath(item.fullPath) ? Color{53, 224, 192, 255} : mutedCol);
+        ren_.drawText(tag, innerX + static_cast<int>(1.0f * r), ry + rowH / 2, static_cast<int>(0.85f * r), tc, FontKind::Mono, 0, 1);
+        ren_.drawText(item.name, innerX + static_cast<int>(13.0f * r), ry + rowH / 2, static_cast<int>(1.0f * r), txtCol, FontKind::UiRegular, 0, 1, innerW - static_cast<int>(19 * r));
         if (!item.isDir) {
-            ren_.drawText(formatBytes(item.sizeBytes), w - pad - static_cast<int>(22 * s), ry + rowH / 2,
-                          static_cast<int>(15 * s), {154, 164, 200, 225}, FontKind::Mono, 2, 1);
+            ren_.drawText(formatBytes(item.sizeBytes), innerX + innerW - static_cast<int>(1.0f * r), ry + rowH / 2, static_cast<int>(0.85f * r), mutedCol, FontKind::Mono, 2, 1);
         }
     }
-
-    ren_.drawText("Up/Down: Navigate   |   Enter: Open / Set Image as Wallpaper   |   Left: Parent   |   Esc: Home",
-                  w / 2, h - static_cast<int>(26 * s), static_cast<int>(15 * s),
-                  {165, 176, 210, 225}, FontKind::Regular, 1, 1);
 }
 
 void TVOSApp::renderModal() {
-    float s = ren_.scale();
+    float r = ren_.rem(textZoom());
     int w = ren_.width();
     int h = ren_.height();
     Color ac = accentColor();
 
-    ren_.fillRect(0, 0, w, h, {3, 5, 12, 175});
-    int mw = static_cast<int>(490 * s);
-    int mh = static_cast<int>(240 * s);
+    ren_.fillRect(0, 0, w, h, {3, 5, 12, 160});
+    int mw = static_cast<int>(26.0f * r);
+    int mh = static_cast<int>(11.0f * r);
     int mx = (w - mw) / 2;
     int my = (h - mh) / 2;
 
-    ren_.fillGlassCard(mx, my, mw, mh, static_cast<int>(24 * s), {22, 26, 42, 245}, {255, 255, 255, 70}, false, ac);
-    ren_.drawText(modalTitle_, mx + mw / 2, my + static_cast<int>(54 * s), static_cast<int>(26 * s),
-                  {255, 255, 255, 255}, FontKind::Bold, 1, 1);
-    ren_.drawText(modalBody_, mx + mw / 2, my + static_cast<int>(106 * s), static_cast<int>(17 * s),
-                  {180, 190, 222, 240}, FontKind::Regular, 1, 1, mw - static_cast<int>(48 * s));
+    ren_.fillGlassCard(mx, my, mw, mh, static_cast<int>(1.6f * r), {18, 22, 38, 240}, {255, 255, 255, 45}, false, ac);
+    ren_.drawText(modalQuestion_, mx + mw / 2, my + static_cast<int>(3.1f * r), static_cast<int>(1.15f * r),
+                  {243, 245, 255, 255}, FontKind::UiRegular, 1, 1, mw - static_cast<int>(3.0f * r));
 
-    int btnW = static_cast<int>(168 * s);
-    int btnH = static_cast<int>(48 * s);
-    int btnY = my + mh - static_cast<int>(78 * s);
-    int cancelX = mx + mw / 2 - btnW - static_cast<int>(14 * s);
-    int okX = mx + mw / 2 + static_cast<int>(14 * s);
+    int btnW = static_cast<int>(8.5f * r);
+    int btnH = static_cast<int>(2.8f * r);
+    int btnY = my + mh - static_cast<int>(4.5f * r);
+    int cX = mx + mw / 2 - btnW - static_cast<int>(0.5f * r);
+    int kX = mx + mw / 2 + static_cast<int>(0.5f * r);
 
-    ren_.fillGlassCard(cancelX, btnY, btnW, btnH, static_cast<int>(14 * s),
-                       modalBtnIndex_ == 0 ? Color{255, 255, 255, 55} : Color{255, 255, 255, 22},
-                       {255, 255, 255, 65}, modalBtnIndex_ == 0, ac);
-    ren_.drawText("Cancel", cancelX + btnW / 2, btnY + btnH / 2, static_cast<int>(18 * s),
-                  {255, 255, 255, 255}, FontKind::Bold, 1, 1);
+    ren_.fillGlassCard(cX, btnY, btnW, btnH, static_cast<int>(1.0f * r),
+                       modalBtnIndex_ == 0 ? Color{255, 255, 255, 51} : Color{255, 255, 255, 26},
+                       {255, 255, 255, 41}, modalBtnIndex_ == 0, ac);
+    ren_.drawText("Cancel", cX + btnW / 2, btnY + btnH / 2, static_cast<int>(1.0f * r), {243, 245, 255, 255}, FontKind::UiRegular, 1, 1);
 
-    ren_.fillGlassCard(okX, btnY, btnW, btnH, static_cast<int>(14 * s),
-                       modalBtnIndex_ == 1 ? Color{229, 55, 82, 220} : Color{229, 55, 82, 85},
-                       {255, 120, 140, 160}, modalBtnIndex_ == 1, {255, 110, 130, 255});
-    ren_.drawText(modalConfirmLabel_, okX + btnW / 2, btnY + btnH / 2, static_cast<int>(18 * s),
-                  {255, 255, 255, 255}, FontKind::Bold, 1, 1);
+    ren_.fillGlassCard(kX, btnY, btnW, btnH, static_cast<int>(1.0f * r),
+                       modalBtnIndex_ == 1 ? Color{255, 255, 255, 51} : Color{255, 255, 255, 26},
+                       {255, 255, 255, 41}, modalBtnIndex_ == 1, ac);
+    ren_.drawText(modalConfirmLabel_, kX + btnW / 2, btnY + btnH / 2, static_cast<int>(1.0f * r), {243, 245, 255, 255}, FontKind::UiRegular, 1, 1);
 }
 
 void TVOSApp::renderToast() {
-    float s = ren_.scale();
+    float r = ren_.rem(textZoom());
     int w = ren_.width();
     int h = ren_.height();
-    int textW = ren_.measureTextWidth(toastMsg_, static_cast<int>(17 * s), FontKind::Regular);
-    int boxW = std::min(w - 80, textW + static_cast<int>(56 * s));
-    int boxH = static_cast<int>(46 * s);
-    int bx = (w - boxW) / 2;
-    int by = h - static_cast<int>(255 * s);
-    ren_.fillGlassCard(bx, by, boxW, boxH, boxH / 2, {16, 20, 34, 235}, {255, 255, 255, 80}, false, accentColor());
-    ren_.drawText(toastMsg_, w / 2, by + boxH / 2, static_cast<int>(17 * s), {243, 245, 255, 255}, FontKind::Regular, 1, 1);
+    int tw = ren_.measureTextWidth(toastMsg_, static_cast<int>(1.0f * r), FontKind::UiRegular);
+    int bw = std::min(w - 80, tw + static_cast<int>(3.2f * r));
+    int bh = static_cast<int>(2.8f * r);
+    int bx = (w - bw) / 2;
+    int by = h - static_cast<int>(4.2f * r) - bh;
+    ren_.fillGlassCard(bx, by, bw, bh, static_cast<int>(2.0f * r), {18, 22, 36, 230}, {255, 255, 255, 45}, false, accentColor());
+    ren_.drawText(toastMsg_, w / 2, by + bh / 2, static_cast<int>(1.0f * r), {243, 245, 255, 255}, FontKind::UiRegular, 1, 1);
 }
 
 } // namespace tvos

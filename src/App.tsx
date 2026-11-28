@@ -17,6 +17,9 @@ import cmakeRaw from '../CMakeLists.txt?raw';
 import installShRaw from '../install.sh?raw';
 import buildYmlRaw from '../.github/workflows/build.yml?raw';
 import mainCppRaw from '../cpp/src/main.cpp?raw';
+import typesHppRaw from '../cpp/src/types.hpp?raw';
+import rendererHppRaw from '../cpp/src/renderer.hpp?raw';
+import rendererCppRaw from '../cpp/src/renderer.cpp?raw';
 import tvOsAppCppRaw from '../cpp/src/tv_os_app.cpp?raw';
 import tvOsAppHppRaw from '../cpp/src/tv_os_app.hpp?raw';
 import platformLinuxRaw from '../cpp/src/platform_linux.cpp?raw';
@@ -49,14 +52,14 @@ const SCREENSHOTS: ScreenshotItem[] = [
     file: '/test_screenshots/01_home_apps_bar.png',
     title: '01 · Home Apps Bar (Full-Screen Default)',
     caption:
-      'Pure C++20 SDL2 full-screen launcher showing YouTube TV Mode, Linux APT Store, Terminal, Browser, Files, Debian .desktop apps, and Terminal-added apps in the Home dock.',
+      '1:1 C++20 native render with embedded Matchday Showdown wallpaper, Outfit & Bebas Neue typography, YouTube TV Mode, Netflix, Prime Video, JioHotstar, Apple TV, Store, Terminal, Browser, Files, Music, and discovered Debian/Windows/Terminal apps.',
   },
   {
     id: 'wallpaper',
     file: '/test_screenshots/02_settings_wallpaper.png',
-    title: '02 · Settings → Wallpaper Picker',
+    title: '02 · Settings → Wallpaper & Vector Icons',
     caption:
-      'Built-in animated aurora/OLED themes plus automatic scanning of ~/Pictures and /usr/share/backgrounds.',
+      'Frosted glass 19rem sidebar with crisp C++ vector icons for every Settings category, defaulting to the original Matchday Showdown wallpaper plus Aurora themes and ~/Pictures or /usr/share/backgrounds.',
   },
   {
     id: 'close',
@@ -70,7 +73,7 @@ const SCREENSHOTS: ScreenshotItem[] = [
     file: '/test_screenshots/04_linux_apt_store.png',
     title: '04 · Linux APT / Windows Winget Store',
     caption:
-      'Arrow-key navigable native package store connecting directly to Debian 13 APT (`apt-cache` / `apt-get`) and Windows Winget.',
+      'Floating glass 4-column Store overlay with vector app icons, curated TV apps, and real Debian 13 APT / Windows Winget search & installation.',
   },
   {
     id: 'terminal',
@@ -83,6 +86,9 @@ const SCREENSHOTS: ScreenshotItem[] = [
 
 const SOURCE_FILES: SourceFileItem[] = [
   { path: 'cpp/src/main.cpp', language: 'C++20', content: mainCppRaw },
+  { path: 'cpp/src/types.hpp', language: 'C++20', content: typesHppRaw },
+  { path: 'cpp/src/renderer.hpp', language: 'C++20', content: rendererHppRaw },
+  { path: 'cpp/src/renderer.cpp', language: 'C++20 SDL2', content: rendererCppRaw },
   { path: 'cpp/src/tv_os_app.hpp', language: 'C++20', content: tvOsAppHppRaw },
   { path: 'cpp/src/tv_os_app.cpp', language: 'C++20', content: tvOsAppCppRaw },
   { path: 'cpp/src/platform_linux.cpp', language: 'C++20 (Debian 13)', content: platformLinuxRaw },
@@ -243,8 +249,8 @@ export default function App() {
                   </h2>
                   <p className="text-sm text-zinc-400 leading-relaxed mb-5">
                     GitHub Actions workflow builds <code className="font-mono text-zinc-200">tvossapp-linux-amd64.deb</code>{' '}
-                    on Debian Trixie and <code className="font-mono text-zinc-200">TVosSapp-Setup.exe</code> +{' '}
-                    <code className="font-mono text-zinc-200">TVosSapp.exe</code> via MSYS2 MinGW64 + NSIS.
+                    on Debian Trixie and fully static, zero-DLL <code className="font-mono text-zinc-200">TVosSapp.exe</code> +{' '}
+                    <code className="font-mono text-zinc-200">TVosSapp-Setup.exe</code> via MSYS2 MinGW64 + NSIS.
                   </p>
                 </div>
 

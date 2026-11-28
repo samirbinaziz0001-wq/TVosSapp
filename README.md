@@ -34,7 +34,8 @@ Pre-built Windows binaries are compiled automatically by GitHub Actions:
 
 ## Key Features
 
-- **Pure C++20 Native Rendering**: SDL2 + SDL2_ttf + SDL2_image — zero HTML, zero browser wrappers.
+- **Pure C++20 Native Rendering**: SDL2 + SDL2_ttf + embedded `stb_image.h` with embedded Outfit & Bebas Neue fonts and original wallpaper — zero HTML, zero WebView, and zero runtime DLL dependencies on Windows (`TVosSapp.exe` static build).
+- **1:1 Original UI + Vector Settings Icons**: Exact pixel-aligned Home dock, frosted glass Settings sidebar & rows with crisp C++ vector icons, Store overlay, and Terminal overlay.
 - **Full-Screen Only + Exit Guard**: Always starts in borderless fullscreen. Pressing `Esc` or `Alt+F4` does not exit — to close the app, navigate to **Settings → System → Close app**.
 - **Arrow Key / D-Pad Control**: Navigate everything using `Up`, `Down`, `Left`, `Right`, `Enter`, and `Esc`.
 - **All OS Apps in Home Bar**: Automatically discovers all Debian `.desktop` applications (APT, Flatpak, Snap) and Windows Start Menu `.lnk` applications and places them in the Home Apps Bar.
@@ -43,7 +44,7 @@ Pre-built Windows binaries are compiled automatically by GitHub Actions:
   - Inside TVosSapp Terminal: `addapp "VLC Media Player" "vlc"`
   - From any Linux/Windows terminal: `tvos-add "VLC Media Player" "vlc"` (auto-syncs live to Home Bar!)
 - **Bezel-Free YouTube TV Mode**: Opens `https://www.youtube.com/tv` in fullscreen `--kiosk --app=` mode with Smart TV user agent and zero browser chrome.
-- **Wallpaper Settings**: Switch between animated aurora/OLED themes or local `.png`/`.jpg` backgrounds in **Settings → Wallpaper** or the built-in **Files** browser.
+- **Wallpaper Settings**: Includes the original Matchday Showdown wallpaper, animated aurora themes, and local `~/Pictures` / `/usr/share/backgrounds` images in **Settings → Wallpaper** or **Files**.
 
 ---
 

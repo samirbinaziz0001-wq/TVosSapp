@@ -4,9 +4,7 @@
 #include "tv_os_app.hpp"
 
 #include <SDL.h>
-#include <SDL_image.h>
 #include <SDL_ttf.h>
-#include <cstdio>
 #include <iostream>
 
 #ifdef _WIN32
@@ -33,13 +31,10 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    int imgFlags = IMG_INIT_PNG | IMG_INIT_JPG | IMG_INIT_WEBP;
-    IMG_Init(imgFlags);
-
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
 
-    // Get desktop display dimensions and open strictly in Full-Screen mode by default
+    // Always launch strictly in borderless full-screen mode by default
     SDL_DisplayMode dm{};
     int dispW = 1920;
     int dispH = 1080;
@@ -49,7 +44,7 @@ int main(int argc, char* argv[]) {
     }
 
     SDL_Window* window = SDL_CreateWindow(
-        "TVosSapp",
+        "TV OS",
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
         dispW,
@@ -59,7 +54,6 @@ int main(int argc, char* argv[]) {
 
     if (!window) {
         std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
-        IMG_Quit();
         TTF_Quit();
         SDL_Quit();
         return 1;
@@ -82,8 +76,8 @@ int main(int argc, char* argv[]) {
         while (!app.shouldQuit()) {
             SDL_Event ev;
             while (SDL_PollEvent(&ev)) {
-                // Fullscreen launcher rule: ignore window close / SDL_QUIT;
-                // user closes only via Settings -> System -> Close app.
+                // Fullscreen launcher enforcement: ignore window close / SDL_QUIT;
+                // exit only via Settings -> System -> Close app.
                 if (ev.type == SDL_QUIT) {
                     continue;
                 }
@@ -104,8 +98,13 @@ int main(int argc, char* argv[]) {
 
     SDL_StopTextInput();
     SDL_DestroyWindow(window);
-    IMG_Quit();
     TTF_Quit();
     SDL_Quit();
     return 0;
 }
+
+#ifdef _WIN32
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
+    return main(__argc, __argv);
+}
+#endif

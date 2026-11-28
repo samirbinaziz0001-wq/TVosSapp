@@ -4,7 +4,7 @@
 #include "types.hpp"
 #include <SDL.h>
 #include <cstdint>
-#include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -46,14 +46,12 @@ public:
     bool shouldQuit() const { return quitConfirmed_; }
 
 private:
-    // Initialization & refresh
     void rebuildApps();
     void rebuildWallpapers();
     void applyCurrentWallpaper();
     void refreshMetrics();
     void buildSettingsRows();
 
-    // Navigation & actions
     void onKeyDown(SDL_Keycode key, SDL_Keymod mod);
     void onTextInput(const std::string& text);
 
@@ -65,44 +63,43 @@ private:
     void handleModalKey(SDL_Keycode key);
 
     void activateHomeSelection();
-    void launchSelectedApp(const AppEntry& app);
+    void launchSelectedApp(int index);
     void activateSettingsRow(SettingRow& row, int dir);
 
-    // Terminal helpers
     void executeTerminalLine(const std::string& line);
     void appendTerminalLine(const std::string& line);
 
-    // Store helpers
     void refreshStoreResults();
     void installFocusedStorePackage();
 
-    // Files helpers
     void loadDirectory(const std::string& path);
 
-    // Modal & Toast
-    void showConfirmModal(const std::string& title, const std::string& body,
-                          const std::string& confirmLabel, std::function<void()> onConfirm);
+    void showConfirmModal(const std::string& question, const std::string& confirmLabel,
+                          std::function<void()> onConfirm);
     void showToast(const std::string& msg);
+    void triggerBoot();
+    void resetToDefaults();
 
-    // Rendering helpers
     void renderHome();
     void renderSettings();
-    void renderStore();
-    void renderTerminal();
-    void renderFiles();
+    void renderStoreWindow();
+    void renderTerminalWindow();
+    void renderFilesWindow();
     void renderModal();
     void renderToast();
     void renderBootSplash();
 
+    float textZoom() const;
     Color accentColor() const;
 
     Renderer& ren_;
     AppState state_;
     SystemMetrics metrics_;
 
-    // Boot animation
+    // Boot & spin animations
     float bootTimer_ = 0.0f;
     bool bootDone_ = false;
+    float spinTime_ = 0.0f;
 
     // Exit flag (STRICTLY only set via Settings -> System -> Close app -> Confirm)
     bool quitConfirmed_ = false;
@@ -115,6 +112,9 @@ private:
     int dockIndex_ = 0;
     float dockScrollX_ = 0.0f;
     float dockTargetScrollX_ = 0.0f;
+    float hnAnimTimer_ = 1.0f;
+    int launchAnimIndex_ = -1;
+    float launchAnimTimer_ = 0.0f;
     std::vector<AppEntry> apps_;
     uint64_t lastCustomAppsMTime_ = 0;
     float syncPollTimer_ = 0.0f;
@@ -124,22 +124,28 @@ private:
     std::vector<WallpaperEntry> wallpapers_;
 
     // Settings state
-    std::vector<std::string> settingsCategories_;
+    struct CategoryDef {
+        std::string name;
+        SettingIcon icon;
+    };
+    std::vector<CategoryDef> settingsCategories_;
     int settingsCatIndex_ = 0;
     SettingsFocusZone settingsZone_ = SettingsFocusZone::Sidebar;
     int settingsRowIndex_ = 0;
     float settingsScrollY_ = 0.0f;
     std::vector<SettingRow> settingsRows_;
+    std::string busyConnecting_;
+    float busyTimer_ = 0.0f;
+    std::function<void()> busyDone_;
 
-    // Store state
+    // Store state (#win)
     std::vector<StorePackage> storeCatalog_;
     std::string storeSearchQuery_;
     bool storeSearchFocused_ = false;
     int storeIndex_ = 0;
     int storeScrollRow_ = 0;
-    std::string storeStatusMsg_;
 
-    // Terminal state
+    // Terminal state (#win #tm)
     std::vector<std::string> termLines_;
     std::string termInput_;
     std::string termCwd_;
@@ -147,21 +153,20 @@ private:
     int termHistoryIndex_ = -1;
     int termScrollOffset_ = 0;
 
-    // Files state
+    // Files state (#win)
     std::string filesCwd_;
     std::vector<FileEntryItem> fileItems_;
     int filesIndex_ = 0;
     int filesScroll_ = 0;
 
-    // Modal state
+    // Modal state (#modal)
     bool modalOpen_ = false;
-    std::string modalTitle_;
-    std::string modalBody_;
+    std::string modalQuestion_;
     std::string modalConfirmLabel_ = "Confirm";
-    int modalBtnIndex_ = 0; // 0: Cancel, 1: Confirm
+    int modalBtnIndex_ = 0;
     std::function<void()> modalOnConfirm_;
 
-    // Toast state
+    // Toast state (#toast)
     std::string toastMsg_;
     float toastTimer_ = 0.0f;
 };

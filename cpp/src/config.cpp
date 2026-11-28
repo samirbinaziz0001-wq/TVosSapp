@@ -157,6 +157,7 @@ void loadSettings(AppState& st) {
         else if (k == "accent") st.accent = v;
         else if (k == "parental") st.parental = v;
         else if (k == "language") st.language = v;
+        else if (k == "timeZone") st.timeZone = v;
         else if (k == "clockFormat") st.clockFormat = v;
         else if (k == "onPowerUp") st.onPowerUp = v;
         else if (k == "sleepTimer") st.sleepTimer = v;
@@ -222,6 +223,7 @@ void saveSettings(const AppState& st) {
     ws("accent", st.accent);
     ws("parental", st.parental);
     ws("language", st.language);
+    ws("timeZone", st.timeZone);
     ws("clockFormat", st.clockFormat);
     ws("onPowerUp", st.onPowerUp);
     ws("sleepTimer", st.sleepTimer);

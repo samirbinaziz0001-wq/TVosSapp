@@ -21,7 +21,7 @@ echo "=== Installing TVosSapp (Native C++20 Fullscreen TV OS) ==="
 $SUDO apt-get update -y
 $SUDO apt-get install -y --no-install-recommends \
   curl ca-certificates \
-  libsdl2-2.0-0 libsdl2-ttf-2.0-0 libsdl2-image-2.0-0 \
+  libsdl2-2.0-0 libsdl2-ttf-2.0-0 \
   fonts-dejavu-core fonts-liberation || true
 
 # Install Chromium for bezel-free YouTube TV mode if no browser is installed
@@ -44,7 +44,7 @@ fi
 echo "Prebuilt .deb release not found yet; compiling pure C++20 binary from GitHub source..."
 $SUDO apt-get install -y --no-install-recommends \
   git cmake g++ pkg-config make \
-  libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev
+  libsdl2-dev libsdl2-ttf-dev
 
 git clone --depth 1 "https://github.com/${REPO}.git" "${TMP_DIR}/TVosSapp"
 cmake -S "${TMP_DIR}/TVosSapp" -B "${TMP_DIR}/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
