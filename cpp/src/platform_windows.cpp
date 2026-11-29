@@ -1,4 +1,5 @@
 #include "platform.hpp"
+#include "browser_engine.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -289,14 +290,33 @@ bool launchCommandDetached(const std::string& command, std::string& outError) {
     return false;
 }
 
-bool launchWebKiosk(const std::string& url, std::string& outError) {
-    std::string browser = findWindowsBrowser();
-    if (browser.empty()) {
-        return launchCommandDetached(url, outError);
+namespace {
+
+bool launchWindowsChromiumLite(const std::string& browserBin,
+                               const std::string& url,
+                               const std::string& profileDir,
+                               const std::string& extDir,
+                               bool appKioskMode,
+                               bool spoofTvUa,
+                               std::string& outError) {
+    std::string cmdLine = "\"" + browserBin + "\"";
+    if (appKioskMode) {
+        cmdLine += " --kiosk --app=\"" + url + "\" --edge-kiosk-type=fullscreen";
+    } else {
+        cmdLine += " --start-fullscreen \"" + url + "\"";
     }
-    std::string userData = getConfigDir() + "\\kiosk_profile";
-    std::string cmdLine = "\"" + browser + "\" --kiosk \"" + url +
-        "\" --edge-kiosk-type=fullscreen --start-fullscreen --no-first-run --disable-infobars --user-data-dir=\"" + userData + "\"";
+    cmdLine += " --start-fullscreen --no-first-run --no-default-browser-check"
+               " --disable-infobars --hide-crash-restore-bubble"
+               " --autoplay-policy=no-user-gesture-required"
+               " --restore-last-session"
+               " --user-data-dir=\"" + profileDir + "\"";
+    if (!extDir.empty()) {
+        cmdLine += " --load-extension=\"" + extDir + "\"";
+    }
+    if (spoofTvUa) {
+        cmdLine += " --disable-features=UserAgentClientHint"
+                   " --user-agent=\"" + std::string(browser::YOUTUBE_TV_USER_AGENT) + "\"";
+    }
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -307,44 +327,53 @@ bool launchWebKiosk(const std::string& url, std::string& outError) {
         CloseHandle(pi.hThread);
         return true;
     }
-    outError = "Could not launch browser in fullscreen kiosk mode";
+    outError = "Could not launch Browser Engine Lite";
     return false;
+}
+
+} // namespace
+
+bool launchWebKiosk(const std::string& url, std::string& outError) {
+    if (browser::isYouTubeTvUrl(url)) {
+        return launchYouTubeTV(outError);
+    }
+    auto eng = browser::preparePersistentEngine(getConfigDir());
+    std::string browserBin = findWindowsBrowser();
+    if (browserBin.empty()) {
+        return launchCommandDetached(url, outError);
+    }
+    return launchWindowsChromiumLite(browserBin, url, eng.defaultProfileDir, eng.uaExtensionDir, true, false, outError);
 }
 
 bool launchYouTubeTV(std::string& outError) {
-    std::string browser = findWindowsBrowser();
-    const std::string tvUA =
-        "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 TV Safari/537.36";
-
-    if (browser.empty()) {
-        return launchCommandDetached("https://www.youtube.com/tv", outError);
+    auto eng = browser::preparePersistentEngine(getConfigDir());
+    std::string browserBin = findWindowsBrowser();
+    if (browserBin.empty()) {
+        return launchCommandDetached(browser::YOUTUBE_TV_URL, outError);
     }
-
-    std::string userData = getConfigDir() + "\\yt_tv_profile";
-    std::string cmdLine = "\"" + browser + "\" --kiosk \"https://www.youtube.com/tv\"" +
-        " --edge-kiosk-type=fullscreen --start-fullscreen --no-first-run --disable-infobars" +
-        " --autoplay-policy=no-user-gesture-required" +
-        " --user-agent=\"" + tvUA + "\"" +
-        " --user-data-dir=\"" + userData + "\"";
-
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    std::wstring wcmd = utf8ToWide(cmdLine);
-    if (CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
-        CloseHandle(pi.hProcess);
-        CloseHandle(pi.hThread);
-        return true;
-    }
-    outError = "Could not start YouTube TV fullscreen";
-    return false;
+    return launchWindowsChromiumLite(browserBin, browser::YOUTUBE_TV_URL, eng.youtubeProfileDir,
+                                     eng.uaExtensionDir, true, true, outError);
 }
 
 bool launchApp(const AppEntry& app, std::string& outError) {
-    if (app.kind == AppKind::YouTubeTV) return launchYouTubeTV(outError);
-    if (app.kind == AppKind::WebKiosk) return launchWebKiosk(app.command, outError);
-    if (app.kind == AppKind::Browser) return launchWebKiosk(app.command.empty() ? "https://www.google.com" : app.command, outError);
+    if (app.kind == AppKind::YouTubeTV || browser::isYouTubeTvUrl(app.command)) {
+        return launchYouTubeTV(outError);
+    }
+    if (app.kind == AppKind::Browser) {
+        auto eng = browser::preparePersistentEngine(getConfigDir());
+        std::string url = app.command.empty() ? "https://www.google.com" : app.command;
+        std::string browserBin = findWindowsBrowser();
+        if (browserBin.empty()) {
+            return launchCommandDetached(url, outError);
+        }
+        return launchWindowsChromiumLite(browserBin, url, eng.defaultProfileDir, eng.uaExtensionDir, false, false, outError);
+    }
+    if (app.kind == AppKind::Netflix || app.kind == AppKind::PrimeVideo ||
+        app.kind == AppKind::JioHotstar || app.kind == AppKind::AppleTV ||
+        app.kind == AppKind::Music || app.kind == AppKind::WebKiosk ||
+        browser::isWebUrl(app.command)) {
+        return launchWebKiosk(app.command, outError);
+    }
     return launchCommandDetached(app.command, outError);
 }
 

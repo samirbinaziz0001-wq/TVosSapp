@@ -25,6 +25,8 @@ import tvOsAppHppRaw from '../cpp/src/tv_os_app.hpp?raw';
 import platformLinuxRaw from '../cpp/src/platform_linux.cpp?raw';
 import platformWindowsRaw from '../cpp/src/platform_windows.cpp?raw';
 import tvosAddRaw from '../cpp/src/tvos_add.cpp?raw';
+import browserEngineHppRaw from '../cpp/src/browser_engine.hpp?raw';
+import browserEngineCppRaw from '../cpp/src/browser_engine.cpp?raw';
 
 type TabId = 'overview' | 'screenshots' | 'source';
 
@@ -96,6 +98,8 @@ const SOURCE_FILES: SourceFileItem[] = [
   { path: 'cpp/src/platform_linux.cpp', language: 'C++20 (Debian 13)', content: platformLinuxRaw },
   { path: 'cpp/src/platform_windows.cpp', language: 'C++20 (Windows)', content: platformWindowsRaw },
   { path: 'cpp/src/tvos_add.cpp', language: 'C++20 CLI', content: tvosAddRaw },
+  { path: 'cpp/src/browser_engine.hpp', language: 'C++20', content: browserEngineHppRaw },
+  { path: 'cpp/src/browser_engine.cpp', language: 'C++20', content: browserEngineCppRaw },
   { path: 'CMakeLists.txt', language: 'CMake', content: cmakeRaw },
   { path: 'install.sh', language: 'Bash', content: installShRaw },
   { path: '.github/workflows/build.yml', language: 'GitHub Actions', content: buildYmlRaw },
@@ -336,11 +340,11 @@ export default function App() {
               </div>
               <div className="bg-[#0d111a] border border-white/10 rounded-xl p-5">
                 <Tv className="w-5 h-5 text-rose-400 mb-3" />
-                <h3 className="text-sm font-semibold text-zinc-100 mb-1">Bezel-Free YouTube TV</h3>
+                <h3 className="text-sm font-semibold text-zinc-100 mb-1">Browser Engine Lite + YouTube TV</h3>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Launches <code className="font-mono text-zinc-200">youtube.com/tv</code> in{' '}
-                  <code className="font-mono text-zinc-200">--kiosk --app=</code> mode with Smart TV user agent and zero
-                  browser tabs or address bars.
+                  Persistent Browser Engine Lite saves logins &amp; state across apps and auto-spoofs Tizen 9.0{' '}
+                  <code className="font-mono text-zinc-200">SamsungBrowser/8.0</code> User-Agent for{' '}
+                  <code className="font-mono text-zinc-200">https://youtube.com/tv</code>.
                 </p>
               </div>
               <div className="bg-[#0d111a] border border-white/10 rounded-xl p-5">

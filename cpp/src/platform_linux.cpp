@@ -1,4 +1,5 @@
 #include "platform.hpp"
+#include "browser_engine.hpp"
 
 #include <algorithm>
 #include <array>
@@ -284,66 +285,109 @@ bool launchCommandDetached(const std::string& command, std::string& outError) {
     return true;
 }
 
+namespace {
+
+bool launchChromiumLite(const std::string& bin,
+                        const std::string& url,
+                        const std::string& profileDir,
+                        const std::string& extDir,
+                        bool appKioskMode,
+                        bool spoofTvUa,
+                        std::string& outError) {
+    std::string cmd = shellQuote(bin);
+    if (appKioskMode) {
+        cmd += " --kiosk --app=" + shellQuote(url);
+    } else {
+        cmd += " --start-fullscreen " + shellQuote(url);
+    }
+    cmd += " --start-fullscreen --no-first-run --no-default-browser-check"
+           " --disable-infobars --hide-crash-restore-bubble"
+           " --autoplay-policy=no-user-gesture-required"
+           " --restore-last-session"
+           " --user-data-dir=" + shellQuote(profileDir);
+    if (!extDir.empty()) {
+        cmd += " --load-extension=" + shellQuote(extDir);
+    }
+    if (spoofTvUa) {
+        cmd += " --disable-features=UserAgentClientHint"
+               " --user-agent=" + shellQuote(browser::YOUTUBE_TV_USER_AGENT);
+    }
+    return launchCommandDetached(cmd, outError);
+}
+
+} // namespace
+
 bool launchWebKiosk(const std::string& url, std::string& outError) {
+    if (browser::isYouTubeTvUrl(url)) {
+        return launchYouTubeTV(outError);
+    }
+    auto eng = browser::preparePersistentEngine(getConfigDir());
     std::string chromium = findFirstBinary({
-        "chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge"
+        "chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge", "vivaldi"
     });
     if (!chromium.empty()) {
-        std::string cmd = shellQuote(chromium) +
-            " --kiosk --app=" + shellQuote(url) +
-            " --start-fullscreen --no-first-run --no-default-browser-check --disable-infobars" +
-            " --user-data-dir=" + shellQuote(getConfigDir() + "/kiosk_profile");
-        return launchCommandDetached(cmd, outError);
+        return launchChromiumLite(chromium, url, eng.defaultProfileDir, eng.uaExtensionDir, true, false, outError);
     }
 
     std::string firefox = findFirstBinary({"firefox-esr", "firefox"});
     if (!firefox.empty()) {
-        std::string cmd = shellQuote(firefox) + " --kiosk " + shellQuote(url);
+        std::string cmd = shellQuote(firefox) +
+            " --kiosk --profile " + shellQuote(eng.firefoxProfileDir) + " " + shellQuote(url);
         return launchCommandDetached(cmd, outError);
     }
 
-    outError = "No browser found. Install Chromium from Store for bezel-free fullscreen.";
+    outError = "No browser found. Install Chromium from Store for Browser Engine Lite.";
     return false;
 }
 
 bool launchYouTubeTV(std::string& outError) {
-    const std::string tvUA =
-        "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 TV Safari/537.36";
-    const std::string ytUrl = "https://www.youtube.com/tv";
-
+    auto eng = browser::preparePersistentEngine(getConfigDir());
     std::string chromium = findFirstBinary({
-        "chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge"
+        "chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge", "vivaldi"
     });
     if (!chromium.empty()) {
-        std::string cmd = shellQuote(chromium) +
-            " --kiosk --app=" + shellQuote(ytUrl) +
-            " --start-fullscreen --no-first-run --no-default-browser-check --disable-infobars" +
-            " --autoplay-policy=no-user-gesture-required" +
-            " --user-agent=" + shellQuote(tvUA) +
-            " --user-data-dir=" + shellQuote(getConfigDir() + "/yt_tv_profile");
-        return launchCommandDetached(cmd, outError);
+        return launchChromiumLite(chromium, browser::YOUTUBE_TV_URL, eng.youtubeProfileDir,
+                                  eng.uaExtensionDir, true, true, outError);
     }
 
     std::string firefox = findFirstBinary({"firefox-esr", "firefox"});
     if (!firefox.empty()) {
-        std::string cmd = shellQuote(firefox) + " --kiosk " + shellQuote(ytUrl);
+        std::string cmd = shellQuote(firefox) +
+            " --kiosk --profile " + shellQuote(eng.firefoxYoutubeProfileDir) +
+            " " + shellQuote(browser::YOUTUBE_TV_URL);
         return launchCommandDetached(cmd, outError);
     }
 
-    outError = "Install Chromium in Store to run YouTube TV fullscreen.";
+    outError = "Install Chromium in Store to run YouTube TV in Browser Engine Lite.";
     return false;
 }
 
 bool launchApp(const AppEntry& app, std::string& outError) {
-    if (app.kind == AppKind::YouTubeTV) {
+    if (app.kind == AppKind::YouTubeTV || browser::isYouTubeTvUrl(app.command)) {
         return launchYouTubeTV(outError);
     }
-    if (app.kind == AppKind::WebKiosk) {
-        return launchWebKiosk(app.command, outError);
-    }
     if (app.kind == AppKind::Browser) {
-        return launchWebKiosk(app.command.empty() ? "https://www.google.com" : app.command, outError);
+        auto eng = browser::preparePersistentEngine(getConfigDir());
+        std::string url = app.command.empty() ? "https://www.google.com" : app.command;
+        std::string chromium = findFirstBinary({
+            "chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge", "vivaldi"
+        });
+        if (!chromium.empty()) {
+            return launchChromiumLite(chromium, url, eng.defaultProfileDir, eng.uaExtensionDir, false, false, outError);
+        }
+        std::string firefox = findFirstBinary({"firefox-esr", "firefox"});
+        if (!firefox.empty()) {
+            std::string cmd = shellQuote(firefox) +
+                " --profile " + shellQuote(eng.firefoxProfileDir) + " " + shellQuote(url);
+            return launchCommandDetached(cmd, outError);
+        }
+        return launchCommandDetached(url, outError);
+    }
+    if (app.kind == AppKind::Netflix || app.kind == AppKind::PrimeVideo ||
+        app.kind == AppKind::JioHotstar || app.kind == AppKind::AppleTV ||
+        app.kind == AppKind::Music || app.kind == AppKind::WebKiosk ||
+        browser::isWebUrl(app.command)) {
+        return launchWebKiosk(app.command, outError);
     }
     return launchCommandDetached(app.command, outError);
 }

@@ -10,6 +10,7 @@ find_package(PkgConfig QUIET)
 set(TVOSSAPP_SOURCES
     cpp/src/main.cpp
     cpp/src/config.cpp
+    cpp/src/browser_engine.cpp
     cpp/src/renderer.cpp
     cpp/src/tv_os_app.cpp
 )

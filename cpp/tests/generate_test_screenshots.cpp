@@ -744,7 +744,9 @@ void drawHomeBase(Frame& f, bool focused) {
         int dr = static_cast<int>(std::round(cardRad * sc));
 
         if (fTile) {
-            f.fillRoundedRect(dx - 12, dy - 12, dw + 24, dh + 24, dr + 9, {255, 255, 255, 58});
+            f.fillRoundedRect(dx - 8, dy - 8, dw + 16, dh + 16, dr + 8, {255, 255, 255, 11});
+            f.fillRoundedRect(dx - 5, dy - 5, dw + 10, dh + 10, dr + 5, {255, 255, 255, 20});
+            f.fillRoundedRect(dx - 2, dy - 2, dw + 4, dh + 4, dr + 2, {255, 255, 255, 34});
         }
         if (i == 0 || i == 1) {
             f.fillRoundedRect(dx, dy, dw, dh, dr, {255, 255, 255, 255});
@@ -757,7 +759,7 @@ void drawHomeBase(Frame& f, bool focused) {
             f.fillGradientRoundedRect(dx, dy, dw, dh, dr, {{0.0f, {42, 42, 44, 255}}, {1.0f, {20, 20, 22, 255}}}, 160.0f);
         }
         if (fTile) {
-            f.strokeRoundedRect(dx, dy, dw, dh, dr, 4, {255, 255, 255, 170});
+            f.strokeRoundedRect(dx, dy, dw, dh, dr, 2, {255, 255, 255, 215});
         }
 
         int midX = dx + dw / 2, midY = dy + dh / 2;

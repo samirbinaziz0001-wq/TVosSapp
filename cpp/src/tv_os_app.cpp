@@ -119,7 +119,7 @@ std::vector<StorePackage> defaultHtmlStorePackages() {
         {"calendar", "Calendar", "Free · 24 MB", "Utility", "https://calendar.google.com", "CL", SettingIcon::System, false, false},
         {"photos", "Photos", "Free · 24 MB", "Media", "internal_files", "PH", SettingIcon::Wallpaper, false, false},
         {"gameshub", "Games Hub", "Free · 24 MB", "Gaming", "steam", "GH", SettingIcon::Gamepad, false, false},
-        {"fitness", "Fitness", "Free · 24 MB", "Health", "https://www.youtube.com/tv", "FT", SettingIcon::Accessibility, false, false},
+        {"fitness", "Fitness", "Free · 24 MB", "Health", "https://youtube.com/tv", "FT", SettingIcon::Accessibility, false, false},
         {"news", "News", "Free · 24 MB", "News", "https://news.google.com", "NW", SettingIcon::About, false, false}
     };
 }
@@ -231,7 +231,7 @@ void TVOSApp::rebuildApps() {
 
     // Exact 10 core apps in HTML order:
     // ['YouTube','Netflix','Prime Video','JioHotstar','Apple TV','Store','Terminal','Browser','Files','Music']
-    apps_.push_back({"builtin_youtube_tv", "YouTube", "https://www.youtube.com/tv", "Media", "TV",
+    apps_.push_back({"builtin_youtube_tv", "YouTube", "https://youtube.com/tv", "Media", "TV",
                      AppKind::YouTubeTV, {255, 255, 255, 255}, {255, 255, 255, 255}, {15, 15, 15, 255}, true, false, false});
     apps_.push_back({"builtin_netflix", "Netflix", "https://www.netflix.com", "Streaming", "NF",
                      AppKind::Netflix, {255, 255, 255, 255}, {255, 255, 255, 255}, {229, 9, 20, 255}, true, false, false});
@@ -1036,7 +1036,19 @@ void TVOSApp::executeTerminalLine(const std::string& line) {
 
     if (c == "help") {
         appendTerminalLine("help  clear  date  whoami  uname  neofetch  ls  pwd  echo  ip  ping  free  df");
-        appendTerminalLine("accent <name>  addapp \"Name\" \"cmd\"  removeapp \"Name\"  install <pkg>  wallpaper <id|path>  rescan  settings  reboot  exit");
+        appendTerminalLine("open <url>  yt  accent <name>  addapp \"Name\" \"cmd\"  removeapp \"Name\"  install <pkg>  wallpaper <id|path>  rescan  settings  reboot  exit");
+        return;
+    }
+    if (c == "yt" || c == "youtube") {
+        std::string err;
+        if (platform::launchYouTubeTV(err)) appendTerminalLine("Opening YouTube TV in Browser Engine Lite...");
+        else appendTerminalLine("Error: " + err);
+        return;
+    }
+    if (c == "open" && args.size() >= 2) {
+        std::string err;
+        if (platform::launchWebKiosk(args[1], err)) appendTerminalLine("Opened in Browser Engine Lite: " + args[1]);
+        else appendTerminalLine("Error: " + err);
         return;
     }
     if (c == "clear") { termLines_.clear(); return; }
@@ -1418,9 +1430,13 @@ void TVOSApp::renderHome() {
         int dr = static_cast<int>(std::round(cardRad * sc));
 
         if (focused) {
-            ren_.fillRoundedRect(dx - static_cast<int>(8 * u), dy - static_cast<int>(8 * u),
-                                 dw + static_cast<int>(16 * u), dh + static_cast<int>(16 * u),
-                                 dr + static_cast<int>(6 * u), {255, 255, 255, 55});
+            // Subtle soft multi-layer outer glow around the focused tile
+            int g3 = std::max(3, static_cast<int>(std::round(5.0f * u)));
+            int g2 = std::max(2, static_cast<int>(std::round(3.0f * u)));
+            int g1 = std::max(1, static_cast<int>(std::round(1.5f * u)));
+            ren_.fillRoundedRect(dx - g3, dy - g3, dw + g3 * 2, dh + g3 * 2, dr + g3, {255, 255, 255, 11});
+            ren_.fillRoundedRect(dx - g2, dy - g2, dw + g2 * 2, dh + g2 * 2, dr + g2, {255, 255, 255, 20});
+            ren_.fillRoundedRect(dx - g1, dy - g1, dw + g1 * 2, dh + g1 * 2, dr + g1, {255, 255, 255, 34});
         }
 
         // Exact CSS backgrounds for each tile class
@@ -1457,7 +1473,8 @@ void TVOSApp::renderHome() {
         }
 
         if (focused) {
-            ren_.strokeRoundedRect(dx, dy, dw, dh, dr, std::max(2, static_cast<int>(3 * u)), {255, 255, 255, 165});
+            // Narrow crisp selection border (~2px at 1080p)
+            ren_.strokeRoundedRect(dx, dy, dw, dh, dr, std::max(1, static_cast<int>(std::round(1.35f * u))), {255, 255, 255, 215});
         }
 
         int midX = dx + dw / 2;

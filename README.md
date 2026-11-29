@@ -49,7 +49,8 @@ Pre-built Windows binaries are compiled automatically by GitHub Actions:
 - **Terminal Integration (`addapp` & `tvos-add`)**:
   - Inside TVosSapp Terminal: `addapp "VLC Media Player" "vlc"`
   - From any Linux/Windows terminal: `tvos-add "VLC Media Player" "vlc"` (auto-syncs live to Home Bar!)
-- **Bezel-Free YouTube TV Mode**: Opens `https://www.youtube.com/tv` in fullscreen `--kiosk --app=` mode with Smart TV user agent and zero browser chrome.
+- **In-App Browser Engine Lite (Persistent Cookies & Logins)**: Runs streaming and web apps (`Netflix`, `Prime Video`, `JioHotstar`, `Apple TV`, `Browser`, `Music`, and Store web apps) inside a persistent headless-chrome/app-container profile (`browser_engine_lite`) so all logins, cookies, and sessions stay saved.
+- **YouTube TV Mode with Tizen 9.0 User-Agent Spoofing**: Automatically generates a built-in User-Agent Switcher MV3 extension + sets `Mozilla/5.0 (SMART-TV; Linux; Tizen 9.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/8.0 Chrome/120.0.6099.5 TV Safari/537.36` before loading `https://youtube.com/tv` with all account data saved persistently.
 - **Wallpaper Settings**: Includes the original Matchday Showdown wallpaper, animated aurora themes, and local `~/Pictures` / `/usr/share/backgrounds` images in **Settings → Wallpaper** or **Files**.
 
 ---
