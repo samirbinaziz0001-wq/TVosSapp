@@ -1,65 +1,119 @@
+
 name: Build TVosSapp (Debian 13 & Windows)
 
 on:
   push:
-    branches: [ main, master ]
-    tags: [ 'v*' ]
+    branches: [main, master]
+    tags: ['v*']
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  # ==========================================
+  # DEBIAN 13 AMD64
+  # ==========================================
   build-debian13:
     name: Build Debian 13 (amd64)
     runs-on: ubuntu-latest
     container:
       image: debian:trixie
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install C++20 & SDL2 build dependencies
+      - name: Install build dependencies
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            cmake g++ make pkg-config dpkg-dev \
-            libsdl2-dev libsdl2-ttf-dev
+            ca-certificates \
+            cmake \
+            ninja-build \
+            g++ \
+            make \
+            pkg-config \
+            dpkg-dev \
+            libsdl2-dev \
+            libsdl2-ttf-dev \
+            fonts-dejavu-core
 
-      - name: Configure and compile pure C++20 binaries
+      - name: Verify toolchain
         run: |
-          cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-          cmake --build build-linux -j"$(nproc)"
+          cmake --version
+          g++ --version
+          pkg-config --modversion sdl2
+          pkg-config --modversion SDL2_ttf
 
-      - name: Package Standard & No Mouse Editions (.deb and .tar.gz) for Debian 13
+      - name: Configure Debian build
         run: |
-          DESTDIR="$(pwd)/pkg-root" cmake --install build-linux
-          mkdir -p pkg-root/DEBIAN
-          cat << 'EOF' > pkg-root/DEBIAN/control
+          cmake -S . -B build-linux \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      - name: Compile Debian binaries
+        run: |
+          cmake --build build-linux \
+            --parallel "$(nproc)" \
+            --verbose
+
+      - name: Verify Debian executables
+        run: |
+          test -x build-linux/tvossapp
+          test -x build-linux/tvossapp-nomouse
+          test -x build-linux/tvos-add
+
+          echo "All Debian executables compiled successfully."
+
+      - name: Package Standard Edition
+        run: |
+          mkdir -p pkg-standard
+          DESTDIR="$PWD/pkg-standard" cmake --install build-linux
+
+          mkdir -p pkg-standard/DEBIAN
+
+          cat > pkg-standard/DEBIAN/control <<'EOF'
           Package: tvossapp
           Version: 4.2.1
           Section: misc
           Priority: optional
           Architecture: amd64
           Depends: libsdl2-2.0-0, libsdl2-ttf-2.0-0, fonts-dejavu-core
-          Maintainer: samirbinaziz0001-wq <https://github.com/samirbinaziz0001-wq/TVosSapp>
-          Description: Pure C++20 Fullscreen Smart TV OS Launcher for Debian 13
-           Full-screen D-Pad controlled TV launcher integrating Debian apps,
-           APT store, bezel-free YouTube TV mode, wallpaper picker, and Terminal.
+          Maintainer: TVosSapp Build <noreply@github.com>
+          Description: TVosSapp Fullscreen Smart TV OS Launcher
+           Native C++20 SDL2 TV launcher for Debian 13.
+           Includes Browser Engine, TV interface, applications and terminal.
           EOF
-          dpkg-deb --build pkg-root tvossapp-linux-amd64.deb
-          tar -czf tvossapp-linux-amd64.tar.gz -C pkg-root/usr/bin tvossapp tvos-add
 
-          # Package No Mouse Edition (mouse disabled & cursor completely hidden in fullscreen)
-          mkdir -p pkg-nomouse/DEBIAN pkg-nomouse/usr/bin pkg-nomouse/usr/share/applications
-          cp build-linux/tvossapp-nomouse pkg-nomouse/usr/bin/tvossapp-nomouse
-          cp build-linux/tvos-add pkg-nomouse/usr/bin/tvos-add
-          chmod 755 pkg-nomouse/usr/bin/tvossapp-nomouse pkg-nomouse/usr/bin/tvos-add
-          ln -s tvossapp-nomouse pkg-nomouse/usr/bin/tvossapp
-          cp packaging/tvossapp-nomouse.desktop pkg-nomouse/usr/share/applications/tvossapp-nomouse.desktop
-          cat << 'EOF' > pkg-nomouse/DEBIAN/control
+          dpkg-deb --root-owner-group --build \
+            pkg-standard tvossapp-linux-amd64.deb
+
+          tar -czf tvossapp-linux-amd64.tar.gz \
+            -C pkg-standard/usr/bin tvossapp tvos-add
+
+      - name: Package No Mouse Edition
+        run: |
+          mkdir -p pkg-nomouse/DEBIAN
+          mkdir -p pkg-nomouse/usr/bin
+          mkdir -p pkg-nomouse/usr/share/applications
+
+          install -m 755 build-linux/tvossapp-nomouse \
+            pkg-nomouse/usr/bin/tvossapp-nomouse
+
+          install -m 755 build-linux/tvos-add \
+            pkg-nomouse/usr/bin/tvos-add
+
+          ln -s tvossapp-nomouse \
+            pkg-nomouse/usr/bin/tvossapp
+
+          install -m 644 packaging/tvossapp-nomouse.desktop \
+            pkg-nomouse/usr/share/applications/tvossapp-nomouse.desktop
+
+          cat > pkg-nomouse/DEBIAN/control <<'EOF'
           Package: tvossapp-nomouse
           Version: 4.2.1
           Section: misc
@@ -69,113 +123,196 @@ jobs:
           Conflicts: tvossapp
           Replaces: tvossapp
           Depends: libsdl2-2.0-0, libsdl2-ttf-2.0-0, fonts-dejavu-core
-          Maintainer: samirbinaziz0001-wq <https://github.com/samirbinaziz0001-wq/TVosSapp>
-          Description: Pure C++20 Fullscreen Smart TV OS Launcher (No Mouse Edition)
-           Full-screen D-Pad only TV launcher with mouse cursor completely disabled
-           and hidden on startup, integrating Debian apps, APT store, and YouTube TV.
+          Maintainer: TVosSapp Build <noreply@github.com>
+          Description: TVosSapp No Mouse Edition
+           Native C++20 fullscreen TV launcher with mouse disabled.
+           Includes Browser Engine and TV launcher features.
           EOF
-          dpkg-deb --build pkg-nomouse tvossapp-nomouse-linux-amd64.deb
-          tar -czf tvossapp-nomouse-linux-amd64.tar.gz -C pkg-nomouse/usr/bin tvossapp-nomouse tvos-add
 
-      - name: Upload Debian 13 artifacts
+          dpkg-deb --root-owner-group --build \
+            pkg-nomouse tvossapp-nomouse-linux-amd64.deb
+
+          tar -czf tvossapp-nomouse-linux-amd64.tar.gz \
+            -C pkg-nomouse/usr/bin tvossapp-nomouse tvos-add
+
+      - name: Verify Debian packages
+        run: |
+          dpkg-deb --info tvossapp-linux-amd64.deb
+          dpkg-deb --info tvossapp-nomouse-linux-amd64.deb
+
+          test -s tvossapp-linux-amd64.tar.gz
+          test -s tvossapp-nomouse-linux-amd64.tar.gz
+
+      - name: Upload Debian artifacts
         uses: actions/upload-artifact@v4
         with:
           name: tvossapp-debian13-amd64
+          if-no-files-found: error
           path: |
             tvossapp-linux-amd64.deb
             tvossapp-linux-amd64.tar.gz
             tvossapp-nomouse-linux-amd64.deb
             tvossapp-nomouse-linux-amd64.tar.gz
 
+  # ==========================================
+  # WINDOWS X64
+  # ==========================================
   build-windows:
-    name: Build Windows x64 (.exe + Setup)
+    name: Build Windows x64
     runs-on: windows-latest
+
     defaults:
       run:
         shell: msys2 {0}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup MSYS2 MinGW64 + Static SDL2 + NSIS
+      - name: Setup MSYS2 UCRT64
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-SDL2
-            mingw-w64-x86_64-SDL2_ttf
-            mingw-w64-x86_64-freetype
-            mingw-w64-x86_64-harfbuzz
-            mingw-w64-x86_64-glib2
-            mingw-w64-x86_64-gettext-runtime
-            mingw-w64-x86_64-libiconv
-            mingw-w64-x86_64-pcre2
-            mingw-w64-x86_64-libpng
-            mingw-w64-x86_64-zlib
-            mingw-w64-x86_64-bzip2
-            mingw-w64-x86_64-brotli
-            mingw-w64-x86_64-graphite2
-            mingw-w64-x86_64-nsis
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-SDL2_ttf
+            mingw-w64-ucrt-x86_64-nsis
             zip
 
-      - name: Configure and compile static Windows .exe
+      - name: Verify Windows toolchain
         run: |
-          cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-win
+          gcc --version
+          cmake --version
+          ninja --version
+          pkg-config --modversion sdl2
+          pkg-config --modversion SDL2_ttf
 
-      - name: Verify zero MinGW DLL dependencies and package TVosSapp-Setup.exe
+      - name: Configure Windows build
         run: |
-          mkdir -p packaging/windows/dist
-          cp build-win/TVosSapp.exe packaging/windows/dist/
-          cp build-win/tvos-add.exe packaging/windows/dist/
+          export PKG_CONFIG_PATH="/ucrt64/lib/pkgconfig"
 
-          echo "=== Direct DLL imports of TVosSapp.exe ==="
-          objdump -p build-win/TVosSapp.exe | grep "DLL Name:" || true
-          echo "=== Direct DLL imports of tvos-add.exe ==="
-          objdump -p build-win/tvos-add.exe | grep "DLL Name:" || true
+          cmake -S . -B build-win \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
-          # Fail CI if either exe still imports any MSYS2/MinGW/SDL2 runtime DLLs
+      - name: Compile Windows executables
+        run: |
+          cmake --build build-win \
+            --parallel \
+            --verbose
+
+      - name: Verify Windows executables
+        run: |
+          test -f build-win/TVosSapp.exe
+          test -f build-win/tvos-add.exe
+
+          echo "Windows compilation successful."
+
+      - name: Verify runtime DLL dependencies
+        run: |
           for exe in build-win/TVosSapp.exe build-win/tvos-add.exe; do
-            if objdump -p "$exe" | grep -qiE "SDL2|libwinpthread|libstdc\+\+|libgcc_s|libfreetype|libharfbuzz|libglib|libintl|libiconv|libpcre2|libpng|zlib1|libbz2|libbrotli|libgraphite2"; then
-              echo "ERROR: $exe still has non-Windows DLL imports!"
-              exit 1
-            fi
-            if ldd "$exe" | grep -qi "/mingw64/bin/"; then
-              echo "ERROR: $exe links against MSYS2 MinGW DLLs:"
-              ldd "$exe" | grep -i "/mingw64/bin/"
+            echo "Checking: $exe"
+
+            objdump -p "$exe" | grep "DLL Name:" || true
+
+            if objdump -p "$exe" | grep -qiE \
+              'SDL2|libwinpthread|libstdc\+\+|libgcc_s|libfreetype|libharfbuzz|libglib|libintl|libiconv|libpcre2|libpng|zlib1|libbz2|libbrotli|libgraphite2|libwinpthread-1|libgcc_s_seh|libssp'; then
+              echo "ERROR: Non-system runtime DLL dependency detected."
               exit 1
             fi
           done
 
-          makensis packaging/windows/installer.nsi
-          mv packaging/windows/TVosSapp-Setup.exe .
+          echo "No listed MinGW/SDL2 runtime DLL imports detected."
+
+      - name: Prepare Windows installer files
+        run: |
+          mkdir -p packaging/windows/dist
+
+          cp build-win/TVosSapp.exe \
+            packaging/windows/dist/
+
+          cp build-win/tvos-add.exe \
+            packaging/windows/dist/
+
+          test -s packaging/windows/dist/TVosSapp.exe
+          test -s packaging/windows/dist/tvos-add.exe
+
+      - name: Build NSIS installer
+        run: |
+          cd packaging/windows
+          makensis installer.nsi
+          test -s TVosSapp-Setup.exe
+          mv TVosSapp-Setup.exe ../../TVosSapp-Setup.exe
+
+      - name: Prepare portable ZIP
+        run: |
           cp build-win/TVosSapp.exe .
-          cd packaging/windows/dist && zip -r ../../../TVosSapp-windows-x64.zip .
+          cd packaging/windows/dist
+          zip -r ../../../TVosSapp-windows-x64.zip .
+
+          cd ../../..
+          test -s TVosSapp.exe
+          test -s TVosSapp-Setup.exe
+          test -s TVosSapp-windows-x64.zip
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: tvossapp-windows-x64
+          if-no-files-found: error
           path: |
             TVosSapp.exe
             TVosSapp-Setup.exe
             TVosSapp-windows-x64.zip
 
+  # ==========================================
+  # GITHUB RELEASE
+  # ==========================================
   publish-release:
-    needs: [build-debian13, build-windows]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    name: Publish GitHub Release
+    needs:
+      - build-debian13
+      - build-windows
+
+    if: >
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/master' ||
+       startsWith(github.ref, 'refs/tags/v'))
+
     runs-on: ubuntu-latest
+
     steps:
-      - name: Download build artifacts
+      - name: Download all build artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-files
           merge-multiple: true
+
+      - name: Verify all seven release artifacts
+        run: |
+          set -e
+
+          files=(
+            tvossapp-linux-amd64.deb
+            tvossapp-linux-amd64.tar.gz
+            tvossapp-nomouse-linux-amd64.deb
+            tvossapp-nomouse-linux-amd64.tar.gz
+            TVosSapp.exe
+            TVosSapp-Setup.exe
+            TVosSapp-windows-x64.zip
+          )
+
+          for file in "${files[@]}"; do
+            test -s "release-files/$file"
+            echo "Verified: $file"
+          done
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -183,6 +320,8 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
           name: TVosSapp Release (${{ github.ref_name }})
           prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
           files: |
             release-files/tvossapp-linux-amd64.deb
             release-files/tvossapp-linux-amd64.tar.gz
