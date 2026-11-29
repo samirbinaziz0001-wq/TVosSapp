@@ -131,17 +131,20 @@ if(WIN32)
     add_executable(tvos-add
         cpp/src/tvos_add.cpp
         cpp/src/config.cpp
+        cpp/src/browser_engine.cpp
         cpp/src/platform_windows.cpp
     )
-    target_link_libraries(tvos-add PRIVATE ole32 shell32 uuid shlwapi winmm iphlpapi ws2_32)
     if(MINGW)
         target_link_options(tvos-add PRIVATE -static -static-libgcc -static-libstdc++)
-        target_link_libraries(tvos-add PRIVATE -Wl,-Bstatic -lwinpthread)
+        target_link_libraries(tvos-add PRIVATE -Wl,-Bstatic -lwinpthread ole32 shell32 uuid shlwapi winmm iphlpapi ws2_32)
+    else()
+        target_link_libraries(tvos-add PRIVATE ole32 shell32 uuid shlwapi winmm iphlpapi ws2_32)
     endif()
 else()
     add_executable(tvos-add
         cpp/src/tvos_add.cpp
         cpp/src/config.cpp
+        cpp/src/browser_engine.cpp
         cpp/src/platform_linux.cpp
     )
 endif()
