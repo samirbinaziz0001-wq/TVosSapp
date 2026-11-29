@@ -15,12 +15,14 @@
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <objbase.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <set>
 #include <sstream>
@@ -292,13 +294,100 @@ bool launchCommandDetached(const std::string& command, std::string& outError) {
 
 namespace {
 
+DWORD g_ytProcessId = 0;
+
+struct EnumCloseCtx {
+    std::set<DWORD> pids;
+    bool allowTitleFallback = false;
+    bool posted = false;
+};
+
+BOOL CALLBACK enumCloseYtWindowsProc(HWND hwnd, LPARAM lParam) {
+    auto* ctx = reinterpret_cast<EnumCloseCtx*>(lParam);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (ctx->pids.count(pid)) {
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        ctx->posted = true;
+        return TRUE;
+    }
+    if (ctx->allowTitleFallback && IsWindowVisible(hwnd)) {
+        wchar_t cls[64]{};
+        wchar_t title[256]{};
+        GetClassNameW(hwnd, cls, 64);
+        GetWindowTextW(hwnd, title, 256);
+        if (wcsstr(cls, L"Chrome_WidgetWin") != nullptr && wcsstr(title, L"YouTube") != nullptr) {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            ctx->posted = true;
+        }
+    }
+    return TRUE;
+}
+
+std::set<DWORD> collectProcessTree(DWORD rootPid) {
+    std::set<DWORD> tree;
+    if (rootPid == 0) return tree;
+    tree.insert(rootPid);
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return tree;
+
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    std::vector<std::pair<DWORD, DWORD>> procs;
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            procs.emplace_back(pe.th32ProcessID, pe.th32ParentProcessID);
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+
+    bool added = true;
+    while (added) {
+        added = false;
+        for (const auto& [pid, ppid] : procs) {
+            if (tree.count(ppid) && !tree.count(pid)) {
+                tree.insert(pid);
+                added = true;
+            }
+        }
+    }
+    return tree;
+}
+
+void closeYouTubeBrowserSession() {
+    EnumCloseCtx ctx;
+    if (g_ytProcessId != 0) {
+        ctx.pids = collectProcessTree(g_ytProcessId);
+    }
+    ctx.allowTitleFallback = true;
+    EnumWindows(enumCloseYtWindowsProc, reinterpret_cast<LPARAM>(&ctx));
+
+    if (g_ytProcessId != 0) {
+        HANDLE hRoot = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, g_ytProcessId);
+        if (hRoot) {
+            if (WaitForSingleObject(hRoot, 250) == WAIT_TIMEOUT) {
+                for (DWORD pid : ctx.pids) {
+                    HANDLE hp = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+                    if (hp) {
+                        TerminateProcess(hp, 0);
+                        CloseHandle(hp);
+                    }
+                }
+            }
+            CloseHandle(hRoot);
+        }
+        g_ytProcessId = 0;
+    }
+}
+
 bool launchWindowsChromiumLite(const std::string& browserBin,
                                const std::string& url,
                                const std::string& profileDir,
                                const std::string& extDir,
                                bool appKioskMode,
                                bool spoofTvUa,
-                               std::string& outError) {
+                               std::string& outError,
+                               DWORD* outPid = nullptr) {
     std::string cmdLine = "\"" + browserBin + "\"";
     if (appKioskMode) {
         cmdLine += " --kiosk --app=\"" + url + "\" --edge-kiosk-type=fullscreen";
@@ -323,6 +412,7 @@ bool launchWindowsChromiumLite(const std::string& browserBin,
     PROCESS_INFORMATION pi{};
     std::wstring wcmd = utf8ToWide(cmdLine);
     if (CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        if (outPid) *outPid = pi.dwProcessId;
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
         return true;
@@ -332,6 +422,75 @@ bool launchWindowsChromiumLite(const std::string& browserBin,
 }
 
 } // namespace
+
+bool pollBrowserCloseBridge() {
+    static bool wsaStarted = false;
+    static SOCKET listenSock = INVALID_SOCKET;
+    static bool bindFailed = false;
+    if (bindFailed) return false;
+
+    if (!wsaStarted) {
+        WSADATA wsa{};
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+            bindFailed = true;
+            return false;
+        }
+        wsaStarted = true;
+    }
+
+    if (listenSock == INVALID_SOCKET) {
+        listenSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (listenSock == INVALID_SOCKET) {
+            bindFailed = true;
+            return false;
+        }
+        BOOL yes = TRUE;
+        setsockopt(listenSock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof(yes));
+        u_long nonblock = 1;
+        ioctlsocket(listenSock, FIONBIO, &nonblock);
+
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = htons(browser::YT_CLOSE_BRIDGE_PORT);
+        if (bind(listenSock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR ||
+            listen(listenSock, 8) == SOCKET_ERROR) {
+            closesocket(listenSock);
+            listenSock = INVALID_SOCKET;
+            bindFailed = true;
+            return false;
+        }
+    }
+
+    bool closeRequested = false;
+    for (int i = 0; i < 4; ++i) {
+        SOCKET clientSock = accept(listenSock, nullptr, nullptr);
+        if (clientSock == INVALID_SOCKET) break;
+
+        u_long clientNb = 1;
+        ioctlsocket(clientSock, FIONBIO, &clientNb);
+        char buf[512]{};
+        int n = recv(clientSock, buf, sizeof(buf) - 1, 0);
+        if (n > 0) {
+            std::string req(buf, static_cast<size_t>(n));
+            if (req.find("/close-yt") != std::string::npos) {
+                closeRequested = true;
+            }
+        }
+        const char* resp =
+            "HTTP/1.1 204 No Content\r\n"
+            "Access-Control-Allow-Origin: *\r\n"
+            "Connection: close\r\n\r\n";
+        send(clientSock, resp, static_cast<int>(std::strlen(resp)), 0);
+        closesocket(clientSock);
+    }
+
+    if (closeRequested) {
+        closeYouTubeBrowserSession();
+        return true;
+    }
+    return false;
+}
 
 bool launchWebKiosk(const std::string& url, std::string& outError) {
     if (browser::isYouTubeTvUrl(url)) {
@@ -352,7 +511,7 @@ bool launchYouTubeTV(std::string& outError) {
         return launchCommandDetached(browser::YOUTUBE_TV_URL, outError);
     }
     return launchWindowsChromiumLite(browserBin, browser::YOUTUBE_TV_URL, eng.youtubeProfileDir,
-                                     eng.uaExtensionDir, true, true, outError);
+                                     eng.uaExtensionDir, true, true, outError, &g_ytProcessId);
 }
 
 bool launchApp(const AppEntry& app, std::string& outError) {

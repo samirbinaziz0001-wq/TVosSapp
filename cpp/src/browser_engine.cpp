@@ -97,20 +97,22 @@ void ensureChromiumPreferences(const fs::path& profileDir) {
 }
 
 void writeUaSwitcherExtension(const fs::path& extDir) {
-    const std::string uaEsc = jsonEscape(YOUTUBE_TV_USER_AGENT);
+#ifdef _WIN32
+    const std::string targetUa = YOUTUBE_TV_USER_AGENT;
+    const std::string uaEsc = jsonEscape(targetUa);
+    const std::string portStr = std::to_string(YT_CLOSE_BRIDGE_PORT);
 
-    // Scoped to youtube.com/tv when loaded in general browser, and full youtube.com in yt_tv_profile:
-    // Matching *://*.youtube.com/tv* + *://youtube.com/tv* in general, or matching all youtube.com
-    // requests via rules.json. Here we match *://*.youtube.com/* so TV assets, sign-in & API calls
-    // stay consistent inside the Browser Engine Lite TV session.
     const std::string manifest =
         "{\n"
         "  \"manifest_version\": 3,\n"
         "  \"name\": \"TVosSapp Browser Engine Lite UA Spoofer\",\n"
-        "  \"version\": \"1.0.0\",\n"
-        "  \"description\": \"Applies Smart TV Tizen 9.0 User-Agent for YouTube TV inside TVosSapp Browser Engine Lite.\",\n"
+        "  \"version\": \"1.1.0\",\n"
+        "  \"description\": \"Applies Smart TV Tizen 9.0 User-Agent for YouTube TV and Escape-to-Exit relay on Windows.\",\n"
         "  \"permissions\": [\"declarativeNetRequest\"],\n"
-        "  \"host_permissions\": [\"*://*.youtube.com/*\", \"*://youtube.com/*\"],\n"
+        "  \"host_permissions\": [\"*://*.youtube.com/*\", \"*://youtube.com/*\", \"http://127.0.0.1/*\"],\n"
+        "  \"background\": {\n"
+        "    \"service_worker\": \"bg.js\"\n"
+        "  },\n"
         "  \"declarative_net_request\": {\n"
         "    \"rule_resources\": [{\n"
         "      \"id\": \"tvos_yt_ua\",\n"
@@ -118,12 +120,25 @@ void writeUaSwitcherExtension(const fs::path& extDir) {
         "      \"path\": \"rules.json\"\n"
         "    }]\n"
         "  },\n"
-        "  \"content_scripts\": [{\n"
-        "    \"matches\": [\"*://*.youtube.com/tv*\", \"*://youtube.com/tv*\"],\n"
-        "    \"js\": [\"spoof.js\"],\n"
-        "    \"run_at\": \"document_start\",\n"
-        "    \"world\": \"MAIN\"\n"
-        "  }]\n"
+        "  \"content_scripts\": [\n"
+        "    {\n"
+        "      \"matches\": [\"*://*.youtube.com/tv*\", \"*://youtube.com/tv*\"],\n"
+        "      \"js\": [\"spoof.js\"],\n"
+        "      \"run_at\": \"document_start\",\n"
+        "      \"world\": \"MAIN\"\n"
+        "    },\n"
+        "    {\n"
+        "      \"matches\": [\"*://*.youtube.com/*\", \"*://youtube.com/*\"],\n"
+        "      \"js\": [\"yt_esc_main.js\"],\n"
+        "      \"run_at\": \"document_start\",\n"
+        "      \"world\": \"MAIN\"\n"
+        "    },\n"
+        "    {\n"
+        "      \"matches\": [\"*://*.youtube.com/*\", \"*://youtube.com/*\"],\n"
+        "      \"js\": [\"yt_esc_relay.js\"],\n"
+        "      \"run_at\": \"document_start\"\n"
+        "    }\n"
+        "  ]\n"
         "}\n";
 
     const std::string rules =
@@ -174,13 +189,171 @@ void writeUaSwitcherExtension(const fs::path& extDir) {
         "    }\n"
         "  } catch (_) {}\n"
         "})();\n";
+#else
+    const std::string targetUa = LINUX_OS_DEFAULT_USER_AGENT;
+    const std::string uaEsc = jsonEscape(targetUa);
+    const std::string portStr = std::to_string(YT_CLOSE_BRIDGE_PORT);
+
+    // On Debian/Linux OS, Browser Engine Lite applies the Samsung Tizen 7.0 Cobalt User-Agent
+    // globally across OS-native browser requests while keeping YouTube Esc-to-Exit active.
+    const std::string manifest =
+        "{\n"
+        "  \"manifest_version\": 3,\n"
+        "  \"name\": \"TVosSapp Linux OS Native Browser Engine\",\n"
+        "  \"version\": \"1.1.0\",\n"
+        "  \"description\": \"Applies Samsung Tizen 7.0 Cobalt User-Agent for TVosSapp Linux native browser and YouTube TV Esc bridge.\",\n"
+        "  \"permissions\": [\"declarativeNetRequest\"],\n"
+        "  \"host_permissions\": [\"<all_urls>\", \"http://127.0.0.1/*\"],\n"
+        "  \"background\": {\n"
+        "    \"service_worker\": \"bg.js\"\n"
+        "  },\n"
+        "  \"declarative_net_request\": {\n"
+        "    \"rule_resources\": [{\n"
+        "      \"id\": \"tvos_linux_os_ua\",\n"
+        "      \"enabled\": true,\n"
+        "      \"path\": \"rules.json\"\n"
+        "    }]\n"
+        "  },\n"
+        "  \"content_scripts\": [\n"
+        "    {\n"
+        "      \"matches\": [\"<all_urls>\"],\n"
+        "      \"exclude_matches\": [\"*://127.0.0.1/*\", \"*://localhost/*\"],\n"
+        "      \"js\": [\"spoof.js\"],\n"
+        "      \"run_at\": \"document_start\",\n"
+        "      \"world\": \"MAIN\"\n"
+        "    },\n"
+        "    {\n"
+        "      \"matches\": [\"*://*.youtube.com/*\", \"*://youtube.com/*\"],\n"
+        "      \"js\": [\"yt_esc_main.js\"],\n"
+        "      \"run_at\": \"document_start\",\n"
+        "      \"world\": \"MAIN\"\n"
+        "    },\n"
+        "    {\n"
+        "      \"matches\": [\"*://*.youtube.com/*\", \"*://youtube.com/*\"],\n"
+        "      \"js\": [\"yt_esc_relay.js\"],\n"
+        "      \"run_at\": \"document_start\"\n"
+        "    }\n"
+        "  ]\n"
+        "}\n";
+
+    const std::string rules =
+        "[\n"
+        "  {\n"
+        "    \"id\": 1,\n"
+        "    \"priority\": 1,\n"
+        "    \"action\": {\n"
+        "      \"type\": \"modifyHeaders\",\n"
+        "      \"requestHeaders\": [\n"
+        "        { \"header\": \"User-Agent\", \"operation\": \"set\", \"value\": \"" + uaEsc + "\" }\n"
+        "      ]\n"
+        "    },\n"
+        "    \"condition\": {\n"
+        "      \"urlFilter\": \"*\",\n"
+        "      \"excludedRequestDomains\": [\"127.0.0.1\", \"localhost\"],\n"
+        "      \"resourceTypes\": [\"main_frame\", \"sub_frame\", \"xmlhttprequest\", \"script\", \"stylesheet\", \"image\", \"media\", \"other\"]\n"
+        "    }\n"
+        "  }\n"
+        "]\n";
+
+    const std::string spoofJs =
+        "(() => {\n"
+        "  const tvUA = \"" + uaEsc + "\";\n"
+        "  try {\n"
+        "    Object.defineProperty(navigator, 'userAgent', { get: () => tvUA, configurable: true });\n"
+        "    Object.defineProperty(navigator, 'appVersion', { get: () => tvUA.replace(/^Mozilla\\//, ''), configurable: true });\n"
+        "    Object.defineProperty(navigator, 'platform', { get: () => 'LINUX', configurable: true });\n"
+        "    Object.defineProperty(navigator, 'vendor', { get: () => 'Samsung', configurable: true });\n"
+        "    if ('userAgentData' in navigator) {\n"
+        "      const fakeUAData = {\n"
+        "        brands: [\n"
+        "          { brand: 'Cobalt', version: '24' },\n"
+        "          { brand: 'Samsung', version: '7.0' }\n"
+        "        ],\n"
+        "        mobile: false,\n"
+        "        platform: 'Tizen',\n"
+        "        getHighEntropyValues: async () => ({\n"
+        "          brands: [{ brand: 'Cobalt', version: '24' }],\n"
+        "          mobile: false,\n"
+        "          platform: 'Tizen',\n"
+        "          platformVersion: '7.0',\n"
+        "          architecture: 'x86',\n"
+        "          model: 'QA65LS03DAWXXY',\n"
+        "          uaFullVersion: '24.lts.10.1032622-gold'\n"
+        "        })\n"
+        "      };\n"
+        "      Object.defineProperty(navigator, 'userAgentData', { get: () => fakeUAData, configurable: true });\n"
+        "    }\n"
+        "  } catch (_) {}\n"
+        "})();\n";
+#endif
+
+    // MAIN world script for YouTube: preserves single Esc taps inside YouTube TV
+    // (Back & Exit confirmation), and triggers native close when YouTube calls
+    // window.close() / window.closeApp() or when Esc is held ~700ms.
+    const std::string ytEscMainJs =
+        "(() => {\n"
+        "  const origClose = window.close.bind(window);\n"
+        "  const signalClose = () => {\n"
+        "    try { window.postMessage({ __tvosCloseYt: true }, '*'); } catch (_) {}\n"
+        "    try { origClose(); } catch (_) {}\n"
+        "  };\n"
+        "  try { window.close = signalClose; } catch (_) {}\n"
+        "  try { window.closeApp = signalClose; } catch (_) {}\n"
+        "})();\n";
+
+    // ISOLATED world relay bypasses YouTube's strict CSP and detects Esc hold without
+    // interfering with normal short Esc key presses inside YouTube TV.
+    const std::string ytEscRelayJs =
+        "(() => {\n"
+        "  let sent = false;\n"
+        "  const requestNativeClose = () => {\n"
+        "    if (sent) return;\n"
+        "    sent = true;\n"
+        "    try {\n"
+        "      chrome.runtime.sendMessage({ action: 'close_yt' });\n"
+        "    } catch (_) {\n"
+        "      fetch('http://127.0.0.1:" + portStr + "/close-yt', { method: 'POST', mode: 'no-cors' }).catch(() => {});\n"
+        "    }\n"
+        "  };\n"
+        "  window.addEventListener('message', (ev) => {\n"
+        "    if (ev.source === window && ev.data && ev.data.__tvosCloseYt === true) {\n"
+        "      requestNativeClose();\n"
+        "    }\n"
+        "  });\n"
+        "  let holdTimer = null;\n"
+        "  const cancelHold = () => {\n"
+        "    if (holdTimer !== null) { clearTimeout(holdTimer); holdTimer = null; }\n"
+        "  };\n"
+        "  window.addEventListener('keydown', (e) => {\n"
+        "    if ((e.key === 'Escape' || e.keyCode === 27) && !e.repeat && holdTimer === null) {\n"
+        "      holdTimer = setTimeout(() => {\n"
+        "        holdTimer = null;\n"
+        "        requestNativeClose();\n"
+        "      }, 700);\n"
+        "    }\n"
+        "  }, true);\n"
+        "  window.addEventListener('keyup', (e) => {\n"
+        "    if (e.key === 'Escape' || e.keyCode === 27) cancelHold();\n"
+        "  }, true);\n"
+        "  window.addEventListener('blur', cancelHold);\n"
+        "})();\n";
+
+    const std::string bgJs =
+        "chrome.runtime.onMessage.addListener((msg) => {\n"
+        "  if (msg && msg.action === 'close_yt') {\n"
+        "    fetch('http://127.0.0.1:" + portStr + "/close-yt', { method: 'POST', mode: 'no-cors' }).catch(() => {});\n"
+        "  }\n"
+        "});\n";
 
     writeFileAlways(extDir / "manifest.json", manifest);
     writeFileAlways(extDir / "rules.json", rules);
     writeFileAlways(extDir / "spoof.js", spoofJs);
+    writeFileAlways(extDir / "yt_esc_main.js", ytEscMainJs);
+    writeFileAlways(extDir / "yt_esc_relay.js", ytEscRelayJs);
+    writeFileAlways(extDir / "bg.js", bgJs);
 }
 
-void ensureFirefoxPreferences(const fs::path& profileDir, bool spoofYouTubeUa) {
+void ensureFirefoxPreferences(const fs::path& profileDir, const std::string& customUa) {
     std::error_code ec;
     fs::create_directories(profileDir, ec);
     std::string prefs =
@@ -188,9 +361,10 @@ void ensureFirefoxPreferences(const fs::path& profileDir, bool spoofYouTubeUa) {
         "user_pref(\"signon.rememberSignons\", true);\n"
         "user_pref(\"privacy.sanitize.sanitizeOnShutdown\", false);\n"
         "user_pref(\"browser.sessionstore.resume_from_crash\", false);\n"
-        "user_pref(\"full-screen-api.warning.timeout\", 0);\n";
-    if (spoofYouTubeUa) {
-        prefs += "user_pref(\"general.useragent.override\", \"" + jsonEscape(YOUTUBE_TV_USER_AGENT) + "\");\n";
+        "user_pref(\"full-screen-api.warning.timeout\", 0);\n"
+        "user_pref(\"dom.allow_scripts_to_close_windows\", true);\n";
+    if (!customUa.empty()) {
+        prefs += "user_pref(\"general.useragent.override\", \"" + jsonEscape(customUa) + "\");\n";
     }
     writeFileAlways(profileDir / "user.js", prefs);
 }
@@ -210,8 +384,13 @@ EnginePaths preparePersistentEngine(const std::string& configDir) {
     ensureChromiumPreferences(root / "default_profile");
     ensureChromiumPreferences(root / "yt_tv_profile");
     writeUaSwitcherExtension(root / "extensions" / "tvos_ua_switcher");
-    ensureFirefoxPreferences(root / "ff_profile", false);
-    ensureFirefoxPreferences(root / "ff_yt_profile", true);
+#ifdef _WIN32
+    ensureFirefoxPreferences(root / "ff_profile", "");
+    ensureFirefoxPreferences(root / "ff_yt_profile", YOUTUBE_TV_USER_AGENT);
+#else
+    ensureFirefoxPreferences(root / "ff_profile", LINUX_OS_DEFAULT_USER_AGENT);
+    ensureFirefoxPreferences(root / "ff_yt_profile", LINUX_OS_DEFAULT_USER_AGENT);
+#endif
     return p;
 }
 

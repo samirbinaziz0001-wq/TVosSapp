@@ -21,6 +21,7 @@ bool launchApp(const AppEntry& app, std::string& outError);
 bool launchYouTubeTV(std::string& outError);
 bool launchWebKiosk(const std::string& url, std::string& outError);
 bool launchCommandDetached(const std::string& command, std::string& outError);
+bool pollBrowserCloseBridge();
 
 // System metrics & live hardware controls
 SystemMetrics querySystemMetrics();

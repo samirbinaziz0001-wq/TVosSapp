@@ -342,9 +342,10 @@ export default function App() {
                 <Tv className="w-5 h-5 text-rose-400 mb-3" />
                 <h3 className="text-sm font-semibold text-zinc-100 mb-1">Browser Engine Lite + YouTube TV</h3>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Persistent Browser Engine Lite saves logins &amp; state across apps and auto-spoofs Tizen 9.0{' '}
-                  <code className="font-mono text-zinc-200">SamsungBrowser/8.0</code> User-Agent for{' '}
-                  <code className="font-mono text-zinc-200">https://youtube.com/tv</code>.
+                  Persistent Browser Engine Lite saves logins &amp; uses the Samsung{' '}
+                  <code className="font-mono text-zinc-200">Tizen 7.0 / Cobalt/24</code> User-Agent across Linux OS
+                  browsers (leaving Windows default UA unchanged), with native <code className="font-mono text-zinc-200">Esc</code>{' '}
+                  working inside <code className="font-mono text-zinc-200">youtube.com/tv</code> and returning cleanly on Exit.
                 </p>
               </div>
               <div className="bg-[#0d111a] border border-white/10 rounded-xl p-5">

@@ -7,10 +7,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <netinet/in.h>
 #include <set>
+#include <signal.h>
 #include <sstream>
+#include <sys/socket.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
@@ -292,7 +296,7 @@ bool launchChromiumLite(const std::string& bin,
                         const std::string& profileDir,
                         const std::string& extDir,
                         bool appKioskMode,
-                        bool spoofTvUa,
+                        const std::string& customUa,
                         std::string& outError) {
     std::string cmd = shellQuote(bin);
     if (appKioskMode) {
@@ -308,14 +312,127 @@ bool launchChromiumLite(const std::string& bin,
     if (!extDir.empty()) {
         cmd += " --load-extension=" + shellQuote(extDir);
     }
-    if (spoofTvUa) {
+    if (!customUa.empty()) {
         cmd += " --disable-features=UserAgentClientHint"
-               " --user-agent=" + shellQuote(browser::YOUTUBE_TV_USER_AGENT);
+               " --user-agent=" + shellQuote(customUa);
     }
     return launchCommandDetached(cmd, outError);
 }
 
+bool isChromiumDesktopCommand(const std::string& cmd) {
+    if (cmd.find(';') != std::string::npos || cmd.find('|') != std::string::npos ||
+        cmd.find('&') != std::string::npos) {
+        return false;
+    }
+    std::string lc = lowerStr(trim(cmd));
+    static const char* kChromiumBins[] = {
+        "chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge", "vivaldi"
+    };
+    for (const char* b : kChromiumBins) {
+        if (lc.find(b) != std::string::npos) return true;
+    }
+    return false;
+}
+
+void closeYouTubeBrowserSession() {
+    std::error_code ec;
+    std::vector<pid_t> targets;
+    const pid_t self = getpid();
+    for (const auto& entry : fs::directory_iterator("/proc", ec)) {
+        if (ec) break;
+        std::string name = entry.path().filename().string();
+        if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) {
+            continue;
+        }
+        pid_t pid = static_cast<pid_t>(std::strtol(name.c_str(), nullptr, 10));
+        if (pid <= 1 || pid == self) continue;
+
+        std::ifstream cmdIn(entry.path() / "cmdline", std::ios::binary);
+        if (!cmdIn.is_open()) continue;
+        std::string raw((std::istreambuf_iterator<char>(cmdIn)), std::istreambuf_iterator<char>());
+        for (char& ch : raw) {
+            if (ch == '\0') ch = ' ';
+        }
+        if (raw.find("browser_engine_lite/yt_tv_profile") != std::string::npos ||
+            raw.find("browser_engine_lite/ff_yt_profile") != std::string::npos) {
+            targets.push_back(pid);
+        }
+    }
+
+    for (pid_t pid : targets) {
+        kill(pid, SIGTERM);
+    }
+    if (!targets.empty()) {
+        usleep(120000);
+        for (pid_t pid : targets) {
+            std::string procPath = "/proc/" + std::to_string(pid);
+            if (fs::exists(procPath, ec)) {
+                kill(pid, SIGKILL);
+            }
+        }
+    }
+}
+
 } // namespace
+
+bool pollBrowserCloseBridge() {
+    static int listenFd = -1;
+    static bool bindFailed = false;
+    if (bindFailed) return false;
+
+    if (listenFd < 0) {
+        listenFd = socket(AF_INET, SOCK_STREAM, 0);
+        if (listenFd < 0) {
+            bindFailed = true;
+            return false;
+        }
+        int yes = 1;
+        setsockopt(listenFd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+        int flags = fcntl(listenFd, F_GETFL, 0);
+        if (flags >= 0) {
+            fcntl(listenFd, F_SETFL, flags | O_NONBLOCK);
+        }
+
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = htons(browser::YT_CLOSE_BRIDGE_PORT);
+        if (bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
+            listen(listenFd, 8) != 0) {
+            close(listenFd);
+            listenFd = -1;
+            bindFailed = true;
+            return false;
+        }
+    }
+
+    bool closeRequested = false;
+    for (int i = 0; i < 4; ++i) {
+        int clientFd = accept(listenFd, nullptr, nullptr);
+        if (clientFd < 0) break;
+
+        char buf[512]{};
+        ssize_t n = recv(clientFd, buf, sizeof(buf) - 1, MSG_DONTWAIT);
+        if (n > 0) {
+            std::string req(buf, static_cast<size_t>(n));
+            if (req.find("/close-yt") != std::string::npos) {
+                closeRequested = true;
+            }
+        }
+        const char* resp =
+            "HTTP/1.1 204 No Content\r\n"
+            "Access-Control-Allow-Origin: *\r\n"
+            "Connection: close\r\n\r\n";
+        (void)send(clientFd, resp, std::strlen(resp), MSG_NOSIGNAL);
+        close(clientFd);
+    }
+
+    if (closeRequested) {
+        closeYouTubeBrowserSession();
+        return true;
+    }
+    return false;
+}
 
 bool launchWebKiosk(const std::string& url, std::string& outError) {
     if (browser::isYouTubeTvUrl(url)) {
@@ -326,7 +443,8 @@ bool launchWebKiosk(const std::string& url, std::string& outError) {
         "chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge", "vivaldi"
     });
     if (!chromium.empty()) {
-        return launchChromiumLite(chromium, url, eng.defaultProfileDir, eng.uaExtensionDir, true, false, outError);
+        return launchChromiumLite(chromium, url, eng.defaultProfileDir, eng.uaExtensionDir,
+                                  true, browser::LINUX_OS_DEFAULT_USER_AGENT, outError);
     }
 
     std::string firefox = findFirstBinary({"firefox-esr", "firefox"});
@@ -347,7 +465,7 @@ bool launchYouTubeTV(std::string& outError) {
     });
     if (!chromium.empty()) {
         return launchChromiumLite(chromium, browser::YOUTUBE_TV_URL, eng.youtubeProfileDir,
-                                  eng.uaExtensionDir, true, true, outError);
+                                  eng.uaExtensionDir, true, browser::LINUX_OS_DEFAULT_USER_AGENT, outError);
     }
 
     std::string firefox = findFirstBinary({"firefox-esr", "firefox"});
@@ -373,7 +491,8 @@ bool launchApp(const AppEntry& app, std::string& outError) {
             "chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge", "vivaldi"
         });
         if (!chromium.empty()) {
-            return launchChromiumLite(chromium, url, eng.defaultProfileDir, eng.uaExtensionDir, false, false, outError);
+            return launchChromiumLite(chromium, url, eng.defaultProfileDir, eng.uaExtensionDir,
+                                      false, browser::LINUX_OS_DEFAULT_USER_AGENT, outError);
         }
         std::string firefox = findFirstBinary({"firefox-esr", "firefox"});
         if (!firefox.empty()) {
@@ -388,6 +507,14 @@ bool launchApp(const AppEntry& app, std::string& outError) {
         app.kind == AppKind::Music || app.kind == AppKind::WebKiosk ||
         browser::isWebUrl(app.command)) {
         return launchWebKiosk(app.command, outError);
+    }
+    if (app.kind == AppKind::NativeOS && isChromiumDesktopCommand(app.command)) {
+        auto eng = browser::preparePersistentEngine(getConfigDir());
+        std::string cmd = app.command +
+            " --disable-features=UserAgentClientHint"
+            " --user-agent=" + shellQuote(browser::LINUX_OS_DEFAULT_USER_AGENT) +
+            " --load-extension=" + shellQuote(eng.uaExtensionDir);
+        return launchCommandDetached(cmd, outError);
     }
     return launchCommandDetached(app.command, outError);
 }

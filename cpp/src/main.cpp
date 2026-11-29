@@ -2,6 +2,7 @@
 #define SDL_MAIN_HANDLED
 #endif
 
+#include "platform.hpp"
 #include "renderer.hpp"
 #include "tv_os_app.hpp"
 
@@ -123,6 +124,16 @@ int main(int argc, char* argv[]) {
                     SDL_WarpMouseInWindow(window, actualW > 1 ? actualW - 1 : 0, actualH > 1 ? actualH - 1 : 0);
                 }
                 app.handleEvent(ev);
+            }
+
+            if (tvos::platform::pollBrowserCloseBridge()) {
+                SDL_RaiseWindow(window);
+                if (noMouseMode) {
+                    SDL_ShowCursor(SDL_DISABLE);
+                    if (blankCursor) SDL_SetCursor(blankCursor);
+                    SDL_GetWindowSize(window, &actualW, &actualH);
+                    SDL_WarpMouseInWindow(window, actualW > 1 ? actualW - 1 : 0, actualH > 1 ? actualH - 1 : 0);
+                }
             }
 
             Uint64 nowTicks = SDL_GetPerformanceCounter();
